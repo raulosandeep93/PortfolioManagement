@@ -436,7 +436,17 @@
     for (let i = 0; i < fileArr.length; i++) {
         const parsed = await processFile(fileArr[i]);
         closePasswordModal();
-        if (parsed) newPortfolios.push(parsed);
+        if (parsed) {
+          const activeSchemes = (parsed.folios || []).reduce(
+            (n, f) => n + (f.schemes || []).filter(s => parseFloat(s.closingUnits || 0) > 0.001).length,
+            0
+          );
+          if (activeSchemes > 0) {
+            newPortfolios.push(parsed);
+          } else {
+            UI.toast('warning', 'No Active Schemes Found', `${fileArr[i].name} had 0 active schemes. Please upload a Detailed CAMS/KFintech CAS PDF (not a Summary-only or NSDL/CDSL statement).`, 6000);
+          }
+        }
     }
 
     if (newPortfolios.length === 0) { UI.hideLoading(); return; }
@@ -450,6 +460,9 @@
           (pan && p.investor?.pan === pan) || (!pan && name && p.investor?.name === name)
         );
         if (idx !== -1) {
+          if (!newP.holder && state.portfolios[idx].holder) {
+            newP.holder = state.portfolios[idx].holder;
+          }
           state.portfolios[idx] = newP;
         } else {
           state.portfolios.push(newP);
