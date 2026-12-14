@@ -15,6 +15,7 @@
       const da = (a.date instanceof Date) ? a.date : new Date(a.date);
       const db = (b.date instanceof Date) ? b.date : new Date(b.date);
       return da - db;
+      // Test
     });
 
     if (!(flows[0].date instanceof Date) || isNaN(flows[0].date.getTime())) {
@@ -56,16 +57,16 @@
   /* ── Classify transaction type ─────────────────────────────────── */
   function classifyTxn(description) {
     const d = (description || '').toUpperCase();
-    if (d.match(/SIP|SYSTEMATIC\s+INVEST/))         return 'PURCHASE_SIP';
-    if (d.match(/SWITCH\s*IN|SWITCH-IN/))            return 'SWITCH_IN';
-    if (d.match(/SWITCH\s*OUT|SWITCH-OUT/))          return 'SWITCH_OUT';
-    if (d.match(/REDEMPTION|REDEEM|WITHDRAWAL/))     return 'REDEMPTION';
+    if (d.match(/SIP|SYSTEMATIC\s+INVEST/)) return 'PURCHASE_SIP';
+    if (d.match(/SWITCH\s*IN|SWITCH-IN/)) return 'SWITCH_IN';
+    if (d.match(/SWITCH\s*OUT|SWITCH-OUT/)) return 'SWITCH_OUT';
+    if (d.match(/REDEMPTION|REDEEM|WITHDRAWAL/)) return 'REDEMPTION';
     if (d.match(/DIVIDEND\s+REINVEST|IDCW\s+REINVEST/)) return 'DIVIDEND_REINVEST';
-    if (d.match(/DIVIDEND|IDCW/))                    return 'DIVIDEND';
-    if (d.match(/BONUS/))                            return 'BONUS';
+    if (d.match(/DIVIDEND|IDCW/)) return 'DIVIDEND';
+    if (d.match(/BONUS/)) return 'BONUS';
     if (d.match(/PURCHASE|INVEST|SUBSCRI|ALLOT|NFO/)) return 'PURCHASE';
-    if (d.match(/STT/))                              return 'STT';
-    if (d.match(/STAMP/))                            return 'STAMP_DUTY';
+    if (d.match(/STT/)) return 'STT';
+    if (d.match(/STAMP/)) return 'STAMP_DUTY';
     return 'OTHER';
   }
 
@@ -76,48 +77,48 @@
       return 'DEBT';
     if (n.match(/HYBRID|BALANCED|EQUITY\s*SAVINGS|ARBITRAGE|MULTI\s*ASSET|CONSERVATIVE|AGGRESSIVE\s*HYBRID|FLEXI\s*HYBD/))
       return 'HYBRID';
-    
+
     // More granular Equity categories for smarter benchmarking
     if (n.match(/ELSS|TAX\s*SAVER/)) return 'EQUITY_ELSS';
     if (n.match(/SMALL\s*CAP/)) return 'EQUITY_SMALLCAP';
     if (n.match(/MID\s*CAP/)) return 'EQUITY_MIDCAP';
     if (n.match(/LARGE\s*CAP|BLUECHIP|TOP\s*100/)) return 'EQUITY_LARGECAP';
     if (n.match(/FLEXI\s*CAP|MULTI\s*CAP|FOCUSED/)) return 'EQUITY_FLEXICAP';
-    
+
     if (n.match(/INDEX|ETF|SENSEX|NIFTY|GOLD|SILVER|INTERNATIONAL|GLOBAL|NASDAQ|S&P|FOF|FUND OF FUND/))
       return 'OTHER';
-    
+
     return 'EQUITY';
   }
 
   function getBenchmark(category) {
     const maps = {
       'EQUITY_LARGECAP': { name: 'Nifty 50 TRI', return: 14.2 },
-      'EQUITY_MIDCAP':   { name: 'Nifty Midcap 150 TRI', return: 18.5 },
+      'EQUITY_MIDCAP': { name: 'Nifty Midcap 150 TRI', return: 18.5 },
       'EQUITY_SMALLCAP': { name: 'Nifty Smallcap 250 TRI', return: 21.0 },
       'EQUITY_FLEXICAP': { name: 'Nifty 500 TRI', return: 15.8 },
-      'EQUITY_ELSS':     { name: 'Nifty 500 TRI', return: 15.8 },
-      'EQUITY':          { name: 'Nifty 500 TRI', return: 15.5 },
-      'HYBRID':          { name: 'CRISIL Hybrid 35+65', return: 12.8 },
-      'DEBT':            { name: 'CRISIL Composite Bond Index', return: 7.2 },
-      'OTHER':           { name: 'Nifty 50 TRI', return: 14.2 }
+      'EQUITY_ELSS': { name: 'Nifty 500 TRI', return: 15.8 },
+      'EQUITY': { name: 'Nifty 500 TRI', return: 15.5 },
+      'HYBRID': { name: 'CRISIL Hybrid 35+65', return: 12.8 },
+      'DEBT': { name: 'CRISIL Composite Bond Index', return: 7.2 },
+      'OTHER': { name: 'Nifty 50 TRI', return: 14.2 }
     };
     return maps[category] || maps['EQUITY'];
   }
 
   /* ── Compute per-scheme analytics ─────────────────────────────── */
   function computeSchemeAnalytics(scheme, liveNavEntry) {
-    const liveNav    = liveNavEntry?.nav    || null;
-    const liveNavDate= liveNavEntry?.date   || null;
-    const casNav     = scheme.valuation?.nav || 0;
-    const useNav     = liveNav || casNav;
-    const units      = scheme.closingUnits || 0;
+    const liveNav = liveNavEntry?.nav || null;
+    const liveNavDate = liveNavEntry?.date || null;
+    const casNav = scheme.valuation?.nav || 0;
+    const useNav = liveNav || casNav;
+    const units = scheme.closingUnits || 0;
     const currentValue = units * useNav;
 
     // Cost Basis (Weighted Average Cost)
     let totalInvested = 0;
-    let runningUnits  = 0;
-    const cashflows   = [];
+    let runningUnits = 0;
+    const cashflows = [];
 
     // Sort transactions by date to calculate cost basis sequentially
     const sortedTxns = [...(scheme.transactions || [])].sort((a, b) => {
@@ -128,18 +129,18 @@
 
     for (const txn of sortedTxns) {
       const type = txn.type || classifyTxn(txn.description);
-      const amt  = Math.abs(txn.rawAmount || 0);
-      const u    = Math.abs(txn.units || 0);
+      const amt = Math.abs(txn.rawAmount || 0);
+      const u = Math.abs(txn.units || 0);
 
       if (['PURCHASE', 'PURCHASE_SIP', 'SWITCH_IN', 'DIVIDEND_REINVEST'].includes(type) && u > 0) {
         // Only out-of-pocket transactions increase 'totalInvested' for dashboard display.
         // Reinvested dividends are internal gains and shouldn't inflate the "Invested" capital.
         if (type !== 'DIVIDEND_REINVEST') {
-            totalInvested += amt;
-            // Pocket outflow for XIRR
-            cashflows.push({ date: txn.date, amount: -amt });
+          totalInvested += amt;
+          // Pocket outflow for XIRR
+          cashflows.push({ date: txn.date, amount: -amt });
         }
-        
+
         runningUnits += u;
       } else if (['REDEMPTION', 'SWITCH_OUT'].includes(type) && u > 0) {
         // Reduction in cost basis based on average cost
@@ -163,9 +164,9 @@
     // FALLBACK: If totalInvested is still 0 (due to missing transaction amounts or no transaction parsing),
     // use the cost value reported in the CAS summary if available.
     if (totalInvested <= 0 && (scheme.valuation?.cost || 0) > 0) {
-        totalInvested = scheme.valuation.cost;
+      totalInvested = scheme.valuation.cost;
     }
-    
+
     // SECONDARY FALLBACK: If still 0 and we have units and a previous NAV but no cost basis,
     // we can't accurately guess, but ₹0 is almost always wrong. 
     // If the user has transactions but they resulted in 0 amount (e.g. missing column), 
@@ -182,15 +183,15 @@
       })[0];
     const firstDate = (firstTxn?.date instanceof Date) ? firstTxn.date : (firstTxn?.date ? new Date(firstTxn.date) : null);
     const holdingYears = (firstDate && !isNaN(firstDate.getTime())) ? (new Date() - firstDate) / (1000 * 3600 * 24 * 365.25) : 0;
-    
+
     // Personal CAGR (Point-to-Point)
-    const personalCagr = (totalInvested > 0 && holdingYears > 0.01) 
+    const personalCagr = (totalInvested > 0 && holdingYears > 0.01)
       ? (Math.pow(currentValue / totalInvested, 1 / holdingYears) - 1) * 100
       : null;
 
-    const gainLoss        = currentValue - totalInvested;
-    const absoluteReturn  = totalInvested > 0 ? (gainLoss / totalInvested) * 100 : 0;
-    const xirrVal         = xirr(cashflows.filter(f => Math.abs(f.amount) > 0.01));
+    const gainLoss = currentValue - totalInvested;
+    const absoluteReturn = totalInvested > 0 ? (gainLoss / totalInvested) * 100 : 0;
+    const xirrVal = xirr(cashflows.filter(f => Math.abs(f.amount) > 0.01));
 
     return {
       totalInvested,
@@ -212,24 +213,24 @@
 
   /* ── Compute portfolio-level summary ──────────────────────────── */
   function computePortfolioSummary(portfolios, liveNavMap) {
-    let totalInvested    = 0;
-    let totalCurrentValue= 0;
-    const allCashflows   = [];
+    let totalInvested = 0;
+    let totalCurrentValue = 0;
+    const allCashflows = [];
 
     for (const portfolio of portfolios) {
       for (const folio of (portfolio.folios || [])) {
         for (const scheme of (folio.schemes || [])) {
           if ((scheme.closingUnits || 0) <= 0.001) continue;
-          
+
           const liveEntry = liveNavMap?.[scheme.amfiCode];
           scheme.analytics = computeSchemeAnalytics(scheme, liveEntry);
-          totalInvested    += scheme.analytics.totalInvested;
-          totalCurrentValue+= scheme.analytics.currentValue;
+          totalInvested += scheme.analytics.totalInvested;
+          totalCurrentValue += scheme.analytics.currentValue;
 
           // Gather cashflows for portfolio XIRR
           for (const txn of (scheme.transactions || [])) {
             const type = txn.type || classifyTxn(txn.description);
-            const amt  = Math.abs(txn.rawAmount || 0);
+            const amt = Math.abs(txn.rawAmount || 0);
             if (['PURCHASE', 'PURCHASE_SIP', 'SWITCH_IN'].includes(type) && amt > 0)
               allCashflows.push({ date: txn.date, amount: -amt });
             else if (['REDEMPTION', 'SWITCH_OUT', 'DIVIDEND'].includes(type) && amt > 0)
@@ -309,13 +310,13 @@
     if (years <= 0) return 0;
     const r = annualRate / 12;
     const n = years * 12;
-    
+
     // Future value of current investment
     const fvOfPV = pvFV(currentPV, r, n);
     const gap = targetFV - fvOfPV;
-    
+
     if (gap <= 0) return 0;
-    
+
     // SIP = Gap * r / ((1+r)^n - 1)
     return (gap * r) / (Math.pow(1 + r, n) - 1);
   }
@@ -325,7 +326,7 @@
     return pv * Math.pow(1 + rate, periods);
   }
 
-  global.Analytics = { 
+  global.Analytics = {
     xirr, classifyTxn, inferCategory, getBenchmark, computeSchemeAnalytics, computePortfolioSummary,
     computeFutureValue, computeMonthlySIP, computeActiveSIP
   };
