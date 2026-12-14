@@ -31,49 +31,83 @@
   }
 
   /* ── Search AMFI code by scheme name (for demat CAS) ───────── */
+  async function queryMfApi(q) {
+    if (!q || q.length < 3) return [];
+    try {
+      const res = await withTimeout(fetch(`https://api.mfapi.in/mf/search?q=${encodeURIComponent(q)}`), TIMEOUT);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch (_) { return []; }
+  }
+
   async function searchAmfiCode(schemeName, isin) {
-    // try ISIN first (more precise)
+    // try ISIN first (in case API supports it)
     if (isin) {
       const key = 'isin:' + isin;
       if (searchCache[key]) return searchCache[key];
-      try {
-        const res  = await withTimeout(fetch(`https://api.mfapi.in/mf/search?q=${encodeURIComponent(isin)}`), TIMEOUT);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.length > 0) { searchCache[key] = String(data[0].schemeCode); return searchCache[key]; }
-        }
-      } catch (_) {}
+      const data = await queryMfApi(isin);
+      if (data.length > 0) { searchCache[key] = String(data[0].schemeCode); return searchCache[key]; }
     }
 
-    // fallback: search by scheme name (first 50 chars)
     if (!schemeName) return null;
-    const q   = schemeName.trim().replace(/\s*-\s*Direct\s+Plan.*/i,'').replace(/\s*-\s*Growth.*/i,'').trim().slice(0, 50);
-    const key = 'name:' + q.toLowerCase();
+    const raw = schemeName.trim();
+    const key = 'name:' + raw.toLowerCase();
     if (searchCache[key]) return searchCache[key];
-    try {
-      const res  = await withTimeout(fetch(`https://api.mfapi.in/mf/search?q=${encodeURIComponent(q)}`), TIMEOUT);
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (!data || data.length === 0) return null;
-      // Pick best match: prefer Direct & Growth in scheme name
-      const sorted = [...data].sort((a, b) => {
-        const aS = a.schemeName.toUpperCase();
-        const bS = b.schemeName.toUpperCase();
-        const score = (s) =>
-          (s.includes('DIRECT') ? 4 : 0) +
-          (s.includes('GROWTH') ? 2 : 0) +
-          (s.includes('REGULAR') ? -2 : 0);
-        let sA = score(aS);
-        let sB = score(bS);
-        if (sA === sB) {
-          // If scores tie, prefer the one most similar in length
-          return Math.abs(aS.length - schemeName.length) - Math.abs(bS.length - schemeName.length);
-        }
-        return sB - sA;
-      });
-      searchCache[key] = String(sorted[0].schemeCode);
-      return searchCache[key];
-    } catch (_) { return null; }
+
+    // Strip plan/option suffixes (with or without hyphens) for cleaner search
+    const cleaned = raw
+      .replace(/\(?\s*(?:De|Non-De)?mat\s*\)?/gi, ' ')
+      .replace(/[-–]?\s*(?:Direct|Regular)\s*(?:Plan)?/gi, ' ')
+      .replace(/[-–]?\s*(?:Growth|IDCW|Dividend)\s*(?:Option|Plan)?/gi, ' ')
+      .replace(/\(\s*G\s*\)/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    const candidates = [cleaned.slice(0, 50)];
+    const words = cleaned.split(/\s+/).filter(Boolean);
+    if (words.length > 4) candidates.push(words.slice(0, 4).join(' '));
+    if (words.length > 3) candidates.push(words.slice(0, 3).join(' '));
+
+    // Handle SEBI/AMC fund renames (e.g. Mirae Asset)
+    if (/Mirae\s+Asset/i.test(cleaned)) {
+      if (/Emerging\s+Bluechip/i.test(cleaned)) candidates.push('Mirae Asset Large & Midcap');
+      if (/Tax\s+Saver/i.test(cleaned)) candidates.push('Mirae Asset ELSS Tax Saver');
+    }
+
+    let data = [];
+    for (const q of [...new Set(candidates)]) {
+      data = await queryMfApi(q);
+      if (data.length > 0) break;
+    }
+    if (data.length === 0) return null;
+
+    const upperOrig = raw.toUpperCase();
+    const wantDirect = upperOrig.includes('DIRECT');
+    const wantRegular = upperOrig.includes('REGULAR');
+    const wantIDCW = /IDCW|DIVIDEND/.test(upperOrig);
+
+    const sorted = [...data].sort((a, b) => {
+      const score = (s) => {
+        let sc = 0;
+        if (wantDirect) sc += (s.includes('DIRECT') ? 4 : -2);
+        else if (wantRegular) sc += (s.includes('REGULAR') ? 4 : -2);
+        else sc += (s.includes('DIRECT') ? 2 : 0);
+
+        if (wantIDCW) sc += (/IDCW|DIVIDEND/.test(s) ? 3 : -2);
+        else sc += (s.includes('GROWTH') ? 3 : -1);
+        return sc;
+      };
+      const sA = score(a.schemeName.toUpperCase());
+      const sB = score(b.schemeName.toUpperCase());
+      if (sA === sB) {
+        return Math.abs(a.schemeName.length - raw.length) - Math.abs(b.schemeName.length - raw.length);
+      }
+      return sB - sA;
+    });
+
+    searchCache[key] = String(sorted[0].schemeCode);
+    return searchCache[key];
   }
 
   /* ── Fetch all NAVs (with AMFI code resolution for demat) ───── */

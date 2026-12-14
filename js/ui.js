@@ -535,7 +535,7 @@
       const emp = parseFloat(item.employeeShare) || 0;
       const empr = parseFloat(item.employerShare) || 0;
       const pen = parseFloat(item.pensionShare) || 0;
-      const total = emp + empr + pen;
+      const total = emp + empr; // Excludes non-withdrawable EPS pension share
       pEntry.epf.push({
         name: item.name || item.holder || 'EPF Account',
         uan: item.uan || '',
@@ -1434,8 +1434,7 @@
             const epfHolder = item.holder || item.name || '';
             if (pFilter && epfHolder && epfHolder !== pFilter) return;
             epfTotal += (parseFloat(item.employeeShare) || 0) + 
-                        (parseFloat(item.employerShare) || 0) + 
-                        (parseFloat(item.pensionShare) || 0);
+                        (parseFloat(item.employerShare) || 0);
         });
     }
 
@@ -1799,11 +1798,14 @@
       const holderRow = document.createElement('div');
       holderRow.className = 'table-header-row';
       holderRow.style.marginBottom = '8px';
+      const stmtCount = portfolio._parsedFiles?.length || 1;
+      const stmtLabel = (portfolio._filename || `NPS Statement ${portfolioIdx + 1}`) + (stmtCount > 1 ? ` (${stmtCount} statements)` : '');
       holderRow.innerHTML = `
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-          <h3 class="table-heading" style="margin:0">${portfolio._filename || `NPS Statement ${portfolioIdx + 1}`}</h3>
+          <h3 class="table-heading" style="margin:0">${stmtLabel}</h3>
           <input type="text" class="nps-stmt-holder-input holder-input" data-idx="${displayIdx}" list="global-persons-list" value="${portfolio.holder || ''}" placeholder="Tag holder..." style="width:200px" />
-        </div>`;
+        </div>
+        <button class="btn btn-ghost btn-delete-nps-portfolio" data-idx="${displayIdx}" style="padding:4px" title="Delete NPS Portfolio">🗑️</button>`;
       portfolioWrapper.appendChild(holderRow);
 
       if (tiersContainer) tiersContainer.appendChild(portfolioWrapper);
@@ -2198,7 +2200,7 @@
                 const mbr = parseFloat(item.employerShare) || 0;
                 const pen = parseFloat(item.pensionShare) || 0;
                 const mth = parseFloat(item.monthly) || 0;
-                const total = emp + mbr + pen;
+                const total = emp + mbr; // Excludes non-withdrawable EPS pension share
                 
                 totalEmployee += emp;
                 totalEmployer += mbr;
@@ -2236,7 +2238,7 @@
     setT('epf-total-employee', fmt(totalEmployee));
     setT('epf-total-employer', fmt(totalEmployer));
     setT('epf-total-pension', fmt(totalPension));
-    setT('epf-total-current', fmt(totalEmployee + totalEmployer + totalPension));
+    setT('epf-total-current', fmt(totalEmployee + totalEmployer));
     setT('epf-total-monthly', fmt(totalMonthly) + ' monthly addition');
   }
 

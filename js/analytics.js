@@ -280,18 +280,44 @@
       return d >= twelveMonthsAgo && Math.abs(t.rawAmount || 0) > 0;
     });
 
-    if (recentSIPs.length === 0) return 0;
+    if (recentSIPs.length > 0) {
+      // Group by amount rounded to nearest ₹100
+      const freq = {};
+      recentSIPs.forEach(t => {
+        const bucket = Math.round(Math.abs(t.rawAmount) / 100) * 100;
+        freq[bucket] = (freq[bucket] || 0) + 1;
+      });
+      const mode = Object.entries(freq).sort((a, b) => b[1] - a[1])[0];
+      return mode ? Number(mode[0]) : 0;
+    }
 
-    // Group by amount rounded to nearest ₹100
-    const freq = {};
-    recentSIPs.forEach(t => {
-      const bucket = Math.round(Math.abs(t.rawAmount) / 100) * 100;
-      freq[bucket] = (freq[bucket] || 0) + 1;
+    // Fallback: many Demat/Coin/Groww SIPs appear in CAS as "PURCHASE" without "SIP" in text.
+    // Detect recurring purchases with the same rounded amount across >= 2 distinct months.
+    const recentPurchases = transactions.filter(t => {
+      const type = t.type || classifyTxn(t.description);
+      if (type !== 'PURCHASE') return false;
+      const d = t.date instanceof Date ? t.date : new Date(t.date);
+      return d >= twelveMonthsAgo && Math.abs(t.rawAmount || 0) > 0;
     });
 
-    // Return the most frequent bucket (mode)
-    const mode = Object.entries(freq).sort((a, b) => b[1] - a[1])[0];
-    return mode ? Number(mode[0]) : 0;
+    if (recentPurchases.length < 2) return 0;
+
+    const monthsByBucket = {};
+    const countByBucket = {};
+    recentPurchases.forEach(t => {
+      const d = t.date instanceof Date ? t.date : new Date(t.date);
+      const ym = `${d.getFullYear()}-${d.getMonth()}`;
+      const bucket = Math.round(Math.abs(t.rawAmount) / 100) * 100;
+      if (!monthsByBucket[bucket]) monthsByBucket[bucket] = new Set();
+      monthsByBucket[bucket].add(ym);
+      countByBucket[bucket] = (countByBucket[bucket] || 0) + 1;
+    });
+
+    const recurring = Object.entries(monthsByBucket)
+      .filter(([, months]) => months.size >= 2)
+      .sort((a, b) => (countByBucket[b[0]] || 0) - (countByBucket[a[0]] || 0));
+
+    return recurring.length > 0 ? Number(recurring[0][0]) : 0;
   }
 
   /* ── Goal Planning Utilities ──────────────────────────────────── */

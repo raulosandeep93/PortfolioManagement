@@ -4,6 +4,14 @@ All notable developments and architectural milestones for FolioSense.
 
 ---
 
+## 2026-12-14
+
+### Changed
+- **CAS Upload Guard**: [`handleFiles`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js#L436-L469) now skips PDFs with 0 active schemes (showing a warning toast instead of adding empty `₹0` rows) and preserves `holder` when replacing an existing portfolio by PAN/name.
+- **LLM-Ready JSON Backup (`v1.2`)**: [`exportFullBackup`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/ui.js#L310-L658) now includes a structured `analysis` block (`overallSummary`, `byPerson`, and `goals`) alongside `payload` for full restore compatibility.
+- **Bulk Holder Tagging**: Added `"Set Holder (All Rows)"` + `"Apply to All"` controls on **Barclays Shares**, **Indian Stocks**, and **NSC** pages.
+- **NPS Incremental Merge & Delete**: Switched [`handleNPSFiles`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js#L388-L433) to `NPSParser.mergeAndBuild` (preserving `holder` and merging year-wise PDFs for the same PRAN) and added a `🗑️` delete button on each NPS portfolio block.
+
 ## 2026-11-13 (Session 2)
 
 ### Changed

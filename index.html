@@ -330,6 +330,11 @@
       <div class="table-section">
         <div class="table-header-row">
           <h2 class="table-heading">Direct Equity Holdings</h2>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+            <span style="font-size:12px; color:var(--text3)">Set Holder (All Rows):</span>
+            <input type="text" id="stocks-bulk-holder" list="global-persons-list" class="form-input" style="width:160px; padding:2px 8px; font-size:12px; height:28px" placeholder="Holder name..." />
+            <button type="button" class="btn btn-ghost" id="btn-stocks-bulk-holder" style="padding:3px 10px; font-size:12px; height:28px">Apply to All</button>
+          </div>
         </div>
         <div class="table-wrap">
           <table class="txn-table" id="stocks-table">
@@ -637,10 +642,15 @@
         <div class="table-header-row">
             <div>
                 <h3 class="table-heading" style="margin-bottom:4px">Barclays Share Value Plan (SVP) / ESOPs</h3>
-                <div style="display:flex; align-items:center; gap:8px">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
                     <span style="font-size:12px; color:var(--text3)">Link to Goal:</span>
                     <input type="text" id="barclays-goal-input" list="barclays-goals-list" class="form-input" style="width:160px; padding:2px 8px; font-size:12px; height:28px" placeholder="Search or create goal..." />
                     <datalist id="barclays-goals-list"></datalist>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap">
+                    <span style="font-size:12px; color:var(--text3)">Set Holder (All Rows):</span>
+                    <input type="text" id="barclays-bulk-holder" list="global-persons-list" class="form-input" style="width:160px; padding:2px 8px; font-size:12px; height:28px" placeholder="Holder name..." />
+                    <button type="button" class="btn btn-ghost" id="btn-barclays-bulk-holder" style="padding:3px 10px; font-size:12px; height:28px">Apply to All</button>
                 </div>
             </div>
             <div style="display:flex; gap:12px">
@@ -864,7 +874,14 @@
 
       <div class="table-section">
         <div class="table-header-row">
-          <h3 class="table-heading">Certificate Details</h3>
+          <div>
+            <h3 class="table-heading" style="margin-bottom:4px">Certificate Details</h3>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+              <span style="font-size:12px; color:var(--text3)">Set Holder (All Rows):</span>
+              <input type="text" id="nsc-bulk-holder" list="global-persons-list" class="form-input" style="width:160px; padding:2px 8px; font-size:12px; height:28px" placeholder="Holder name..." />
+              <button type="button" class="btn btn-ghost" id="btn-nsc-bulk-holder" style="padding:3px 10px; font-size:12px; height:28px">Apply to All</button>
+            </div>
+          </div>
           <button class="btn btn-primary" id="btn-add-nsc">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
             Add Certificate

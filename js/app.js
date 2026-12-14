@@ -238,6 +238,25 @@
     return parsed;
   }
 
+  function persistResolvedAmfiCodes(rows) {
+    let updated = false;
+    rows.forEach(r => {
+      if (r.amfiCode && r.personIdx != null) {
+        const portfolio = state.portfolios[r.personIdx];
+        if (portfolio) {
+          for (const f of (portfolio.folios || [])) {
+            const scheme = f.schemes?.find(s => (r.isin && s.isin === r.isin) || s.name === r.name);
+            if (scheme && !scheme.amfiCode) {
+              scheme.amfiCode = r.amfiCode;
+              updated = true;
+            }
+          }
+        }
+      }
+    });
+    if (updated) saveState();
+  }
+
   /* ═══════════════════════════════════════════════ FULL REFRESH */
   function refreshDashboard() {
     try {
@@ -385,22 +404,9 @@
       return;
     }
 
-    UI.setLoading('Building portfolio…', 'Processing transactions', 90);
+    UI.setLoading('Building portfolio…', 'Merging transactions', 90);
 
-    // Build portfolio fresh from ONLY the newly uploaded files
-    // DO NOT merge with old data — user uploads all statements each time
-    const freshPortfolio = NPSParser.buildPortfolio(newParsedFiles);
-
-    if (!freshPortfolio) {
-      UI.hideLoading();
-      UI.toast('warning', 'No Data Found', 'Could not build NPS portfolio from the uploaded statements.');
-      return;
-    }
-
-    // Store the parsed files so future incremental uploads could merge
-    freshPortfolio._parsedFiles = newParsedFiles;
-
-    // Find existing portfolio for this investor (by PRAN or name) and REPLACE it
+    // Find existing portfolio for this investor (by PRAN or name) and MERGE with it
     const newPRAN = newParsedFiles[0]?.investor?.pran;
     const newName = newParsedFiles[0]?.investor?.name;
     let existingIdx = -1;
@@ -410,14 +416,34 @@
       );
     }
 
+    let finalPortfolio = null;
     if (existingIdx !== -1) {
-      state.npsPortfolios[existingIdx] = freshPortfolio;
+      const existing = state.npsPortfolios[existingIdx];
+      finalPortfolio = NPSParser.mergeAndBuild(existing, newParsedFiles);
+      if (finalPortfolio && existing.holder) finalPortfolio.holder = existing.holder;
     } else {
-      state.npsPortfolios.push(freshPortfolio);
+      finalPortfolio = NPSParser.buildPortfolio(newParsedFiles);
+      if (finalPortfolio) finalPortfolio._parsedFiles = newParsedFiles;
     }
 
-    const totalTxns = freshPortfolio.tiers.reduce((sum, t) => sum + t.schemes.reduce((s, sc) => s + sc.transactions.length, 0), 0);
-    UI.toast('success', 'NPS Updated!', `${newParsedFiles.length} file(s) · ${totalTxns} transactions`);
+    if (!finalPortfolio) {
+      UI.hideLoading();
+      UI.toast('warning', 'No Data Found', 'Could not build NPS portfolio from the uploaded statements.');
+      return;
+    }
+
+    const latestFn = newParsedFiles[newParsedFiles.length - 1]?._filename;
+    if (latestFn && !finalPortfolio._filename) finalPortfolio._filename = latestFn;
+
+    if (existingIdx !== -1) {
+      state.npsPortfolios[existingIdx] = finalPortfolio;
+    } else {
+      state.npsPortfolios.push(finalPortfolio);
+    }
+
+    const totalTxns = finalPortfolio.tiers.reduce((sum, t) => sum + t.schemes.reduce((s, sc) => s + sc.transactions.length, 0), 0);
+    const totalFiles = finalPortfolio._parsedFiles?.length || newParsedFiles.length;
+    UI.toast('success', existingIdx !== -1 ? 'NPS Merged!' : 'NPS Updated!', `${totalFiles} statement(s) · ${totalTxns} transactions`);
 
     UI.hideLoading();
     state.isDirtySinceExport = true;
@@ -478,6 +504,7 @@
     const schemes = UI.buildRows(state.portfolios);
     UI.setLoading('Fetching live NAV…', `Resolving ${schemes.length} units…`, 45);
     state.liveNavMap = await NavFetch.fetchAll(schemes);
+    persistResolvedAmfiCodes(schemes);
 
     UI.hideLoading();
     state.isDirtySinceExport = true;
@@ -764,6 +791,38 @@
         };
     }
 
+    const applyBarclaysBulkHolder = () => {
+        const input = document.getElementById('barclays-bulk-holder');
+        if (!input) return;
+        const newHolder = input.value.trim();
+        const barc = state.foreignEquities?.barclays;
+        if (!barc || !barc.grants || barc.grants.length === 0) {
+            UI.toast('warning', 'No Grants', 'No Barclays grants to update.');
+            return;
+        }
+        const activeP = state.activePerson || '';
+        const baseHolder = barc.holder || '';
+        if (!activeP) barc.holder = newHolder;
+        let count = 0;
+        barc.grants.forEach(g => {
+            if (!activeP || (g.holder || baseHolder) === activeP) {
+                g.holder = newHolder;
+                count++;
+            }
+        });
+        state.isDirtySinceExport = true;
+        saveState();
+        refreshDashboard();
+        UI.toast('success', 'Holder Applied', `${count} Barclays grant(s) tagged to "${newHolder || 'Unassigned'}".`);
+    };
+    setClick('btn-barclays-bulk-holder', applyBarclaysBulkHolder);
+    const baBulkInput = document.getElementById('barclays-bulk-holder');
+    if (baBulkInput) {
+        baBulkInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); applyBarclaysBulkHolder(); }
+        });
+    }
+
     // Goals
     setClick('btn-manage-goals', () => {
       UI.openGoalManager(() => {
@@ -962,6 +1021,39 @@
         };
     }
 
+    const applyStocksBulkHolder = () => {
+        const input = document.getElementById('stocks-bulk-holder');
+        if (!input) return;
+        const newHolder = input.value.trim();
+        if (!state.stocksPortfolios || state.stocksPortfolios.length === 0) {
+            UI.toast('warning', 'No Holdings', 'No Indian stocks holdings to update.');
+            return;
+        }
+        let count = 0;
+        const activeP = state.activePerson || '';
+        state.stocksPortfolios.forEach(p => {
+            const stmtHolder = p.holder || '';
+            if (!activeP) p.holder = newHolder;
+            (p.holdings || []).forEach(h => {
+                if (!activeP || (h.holder || stmtHolder) === activeP) {
+                    h.holder = newHolder;
+                    count++;
+                }
+            });
+        });
+        state.isDirtySinceExport = true;
+        saveState();
+        refreshDashboard();
+        UI.toast('success', 'Holder Applied', `${count} stock holding(s) tagged to "${newHolder || 'Unassigned'}".`);
+    };
+    setClick('btn-stocks-bulk-holder', applyStocksBulkHolder);
+    const stocksBulkInput = document.getElementById('stocks-bulk-holder');
+    if (stocksBulkInput) {
+        stocksBulkInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); applyStocksBulkHolder(); }
+        });
+    }
+
     // MF Statements holder change delegation
     const mfStmtTable = document.getElementById('mf-statements-tbody');
     if (mfStmtTable) {
@@ -993,7 +1085,7 @@
         });
     }
 
-    // NPS holder change delegation (uses event delegation on the container)
+    // NPS holder change & delete delegation (uses event delegation on the container)
     const npsTiersContainer = document.getElementById('nps-tiers-container');
     if (npsTiersContainer) {
         npsTiersContainer.addEventListener('change', (e) => {
@@ -1009,6 +1101,48 @@
                     UI.toast('info', 'Holder Updated', `NPS statement tagged to "${newHolder || 'All'}".`);
                 }
             }
+        });
+        npsTiersContainer.addEventListener('click', (e) => {
+            const delBtn = e.target.closest('.btn-delete-nps-portfolio');
+            if (delBtn) {
+                const idx = parseInt(delBtn.dataset.idx);
+                if (confirm('Are you sure you want to remove this NPS portfolio?')) {
+                    state.npsPortfolios.splice(idx, 1);
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    refreshDashboard();
+                    UI.toast('info', 'Portfolio Removed', 'NPS statement removed.');
+                }
+            }
+        });
+    }
+
+    const applyNSCBulkHolder = () => {
+        const input = document.getElementById('nsc-bulk-holder');
+        if (!input) return;
+        const newHolder = input.value.trim();
+        if (!state.nsc || state.nsc.length === 0) {
+            UI.toast('warning', 'No Certificates', 'No NSC certificates to update.');
+            return;
+        }
+        const activeP = state.activePerson || '';
+        let count = 0;
+        state.nsc.forEach(cert => {
+            if (!activeP || (cert.holder || '') === activeP) {
+                cert.holder = newHolder;
+                count++;
+            }
+        });
+        state.isDirtySinceExport = true;
+        saveState();
+        refreshDashboard();
+        UI.toast('success', 'Holder Applied', `${count} NSC certificate(s) tagged to "${newHolder || 'Unassigned'}".`);
+    };
+    setClick('btn-nsc-bulk-holder', applyNSCBulkHolder);
+    const nscBulkInput = document.getElementById('nsc-bulk-holder');
+    if (nscBulkInput) {
+        nscBulkInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); applyNSCBulkHolder(); }
         });
     }
 
@@ -1472,17 +1606,7 @@
           state.liveNavMap = map;
 
           // PERSIST resolved AMFI codes back to state.portfolios
-          rows.forEach(r => {
-            if (r.amfiCode && r.personIdx != null) {
-              const portfolio = state.portfolios[r.personIdx];
-              if (portfolio) {
-                for (const f of (portfolio.folios || [])) {
-                  const scheme = f.schemes?.find(s => s.isin === r.isin || s.name === r.name);
-                  if (scheme && !scheme.amfiCode) scheme.amfiCode = r.amfiCode;
-                }
-              }
-            }
-          });
+          persistResolvedAmfiCodes(rows);
 
           refreshDashboard();
 
