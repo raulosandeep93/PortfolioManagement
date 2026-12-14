@@ -307,17 +307,351 @@
     renderGoalsDashboard(global.appState?.portfolios || [], global.appState?.npsPortfolios || []);
   }
 
+  function buildExportAnalysis(currentState) {
+    const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+    const ensurePerson = (map, rawName) => {
+      const name = (rawName || '').trim() || 'Unassigned';
+      if (!map[name]) {
+        map[name] = {
+          summary: {
+            totalCurrentValue: 0,
+            totalInvested: 0,
+            byAssetClass: {
+              mutualFunds: 0,
+              indianStocks: 0,
+              nps: 0,
+              foreignEquities: 0,
+              bankSavings: 0,
+              nsc: 0,
+              epf: 0
+            }
+          },
+          mutualFunds: [],
+          indianStocks: [],
+          nps: [],
+          foreignEquities: [],
+          bankSavings: { accounts: [], fds: [], rds: [] },
+          nsc: [],
+          epf: []
+        };
+      }
+      return map[name];
+    };
+
+    const byPerson = {};
+    const liveNavMap = currentState.liveNavMap || {};
+    const goalsMap = getGoalsMap();
+    const goalsMeta = getGoalsMeta();
+
+    // 1. Mutual Funds
+    (currentState.portfolios || []).forEach(portfolio => {
+      const pEntry = ensurePerson(byPerson, portfolio.holder);
+      const summary = Analytics.computePortfolioSummary([portfolio], liveNavMap);
+      (summary.folios || portfolio.folios || []).forEach(folio => {
+        (folio.schemes || []).forEach(scheme => {
+          const units = parseFloat(scheme.closingUnits || 0);
+          if (units <= 0.001) return;
+          const a = scheme.analytics || Analytics.computeSchemeAnalytics(scheme, liveNavMap[scheme.amfiCode]);
+          const goalKey = (folio.folio || 'NA') + '_' + (scheme.isin || scheme.amfiCode || scheme.name || 'NA');
+          const cur = a.currentValue || 0;
+          const inv = a.totalInvested || 0;
+          const activeSIP = Analytics.computeActiveSIP ? Analytics.computeActiveSIP(scheme.transactions || []) : 0;
+
+          pEntry.mutualFunds.push({
+            schemeName: scheme.name || '—',
+            amc: folio.amc || '',
+            folio: folio.folio || '',
+            category: a.category || 'EQUITY',
+            isin: scheme.isin || '',
+            units: r2(units),
+            casNav: r2(a.casNav),
+            liveNav: a.liveNav ? r2(a.liveNav) : null,
+            invested: r2(inv),
+            currentValue: r2(cur),
+            gainLoss: r2(a.gainLoss),
+            absoluteReturnPct: r2(a.absoluteReturn),
+            xirrPct: a.xirr != null ? r2(a.xirr * 100) : null,
+            activeMonthlySIP: r2(activeSIP),
+            goal: goalsMap[goalKey] || ''
+          });
+          pEntry.summary.byAssetClass.mutualFunds += cur;
+          pEntry.summary.totalCurrentValue += cur;
+          pEntry.summary.totalInvested += inv;
+        });
+      });
+    });
+
+    // 2. Indian Stocks
+    (currentState.stocksPortfolios || []).forEach(p => {
+      const stmtHolder = p.holder || '';
+      (p.holdings || []).forEach(h => {
+        const pEntry = ensurePerson(byPerson, h.holder || stmtHolder);
+        const cur = h.currentValue || 0;
+        const inv = h.invested || 0;
+        pEntry.indianStocks.push({
+          instrument: h.instrument,
+          qty: h.qty || 0,
+          avgCost: r2(h.avgCost),
+          ltp: r2(h.ltp),
+          invested: r2(inv),
+          currentValue: r2(cur),
+          pnl: r2(h.pnl),
+          netChangePct: r2(h.netChangePct),
+          goal: goalsMap['STOCKS_GLOBAL_GOAL'] || ''
+        });
+        pEntry.summary.byAssetClass.indianStocks += cur;
+        pEntry.summary.totalCurrentValue += cur;
+        pEntry.summary.totalInvested += inv;
+      });
+    });
+
+    // 3. NPS
+    const globalNPSGoal = goalsMap['NPS_GLOBAL_GOAL'] || '';
+    (currentState.npsPortfolios || []).forEach((portfolio, idx) => {
+      const pEntry = ensurePerson(byPerson, portfolio.holder);
+      (portfolio.tiers || []).forEach(tier => {
+        (tier.schemes || []).forEach(scheme => {
+          const a = scheme.analytics || {};
+          const cur = a.currentValue || scheme.currentValue || 0;
+          const inv = a.totalInvested || 0;
+          const tierKey = (tier.tier || '').replace(/\s+/g, '');
+          const goalKey = `NPS_${tierKey}_${scheme.assetClass}`;
+          pEntry.nps.push({
+            statement: portfolio._filename || `NPS Statement ${idx + 1}`,
+            tier: tier.tier,
+            schemeName: scheme.name,
+            assetClass: scheme.assetClass,
+            units: r2(scheme.units),
+            nav: r2(scheme.nav),
+            invested: r2(inv),
+            currentValue: r2(cur),
+            gainLoss: r2(a.gainLoss),
+            xirrPct: a.xirr != null ? r2(a.xirr * 100) : null,
+            goal: goalsMap[goalKey] || globalNPSGoal
+          });
+          pEntry.summary.byAssetClass.nps += cur;
+          pEntry.summary.totalCurrentValue += cur;
+          pEntry.summary.totalInvested += inv;
+        });
+      });
+    });
+
+    // 4. Foreign Equities (Barclays)
+    const barc = currentState.foreignEquities?.barclays;
+    if (barc && Array.isArray(barc.grants)) {
+      const BARC_PRICE_GBP = 2.52;
+      const GBP_INR = 105.40;
+      const bHolder = barc.holder || '';
+      barc.grants.forEach(g => {
+        const pEntry = ensurePerson(byPerson, g.holder || bHolder);
+        const cur = (parseFloat(g.qty) || 0) * BARC_PRICE_GBP * GBP_INR;
+        pEntry.foreignEquities.push({
+          company: 'Barclays',
+          grantDate: g.date || '',
+          qty: parseFloat(g.qty) || 0,
+          priceGBP: BARC_PRICE_GBP,
+          gbpInrRate: GBP_INR,
+          currentValueINR: r2(cur),
+          goal: barc.goal || ''
+        });
+        pEntry.summary.byAssetClass.foreignEquities += cur;
+        pEntry.summary.totalCurrentValue += cur;
+      });
+    }
+
+    // 5. Bank Savings (Accounts, FDs, RDs)
+    const savings = currentState.savings || { accounts: [], fds: [], rds: [] };
+    (savings.accounts || []).forEach(a => {
+      const pEntry = ensurePerson(byPerson, a.holder);
+      const val = parseFloat(a.balance) || 0;
+      pEntry.bankSavings.accounts.push({
+        bank: a.bank,
+        type: a.type || 'Savings',
+        balance: r2(val),
+        interestRatePct: parseFloat(a.rate) || 0,
+        goal: a.goal || ''
+      });
+      pEntry.summary.byAssetClass.bankSavings += val;
+      pEntry.summary.totalCurrentValue += val;
+    });
+    (savings.fds || []).forEach(f => {
+      const pEntry = ensurePerson(byPerson, f.holder);
+      const val = parseFloat(f.principal) || 0;
+      pEntry.bankSavings.fds.push({
+        bank: f.bank,
+        principal: r2(val),
+        maturityValue: r2(f.maturityVal || val),
+        interestRatePct: parseFloat(f.rate) || 0,
+        maturityDate: f.maturityDate || '',
+        goal: f.goal || ''
+      });
+      pEntry.summary.byAssetClass.bankSavings += val;
+      pEntry.summary.totalCurrentValue += val;
+    });
+    (savings.rds || []).forEach(r => {
+      const pEntry = ensurePerson(byPerson, r.holder);
+      const val = parseFloat(r.principal) || 0;
+      pEntry.bankSavings.rds.push({
+        bank: r.bank,
+        depositedPrincipal: r2(val),
+        maturityValue: r2(r.maturityVal || val),
+        interestRatePct: parseFloat(r.rate) || 0,
+        maturityDate: r.maturityDate || '',
+        goal: r.goal || ''
+      });
+      pEntry.summary.byAssetClass.bankSavings += val;
+      pEntry.summary.totalCurrentValue += val;
+    });
+
+    // 6. NSC
+    (currentState.nsc || []).forEach(item => {
+      const pEntry = ensurePerson(byPerson, item.holder);
+      const principal = parseFloat(item.amount) || 0;
+      const rate = (parseFloat(item.rate) || 7.7) / 100;
+      const pDate = new Date(item.date);
+      const yearsHeld = (new Date() - pDate) / (1000 * 60 * 60 * 24 * 365.25);
+      const maturityDate = new Date(pDate);
+      maturityDate.setFullYear(maturityDate.getFullYear() + 5);
+      const cur = maturityDate > new Date()
+        ? principal * Math.pow(1 + rate, Math.max(0, yearsHeld))
+        : 0;
+      pEntry.nsc.push({
+        label: item.label || 'NSC',
+        principal: r2(principal),
+        currentValue: r2(cur),
+        ratePct: parseFloat(item.rate) || 7.7,
+        purchaseDate: item.date || '',
+        maturityDate: !isNaN(maturityDate) ? maturityDate.toISOString().split('T')[0] : '',
+        goal: item.goal || ''
+      });
+      pEntry.summary.byAssetClass.nsc += cur;
+      pEntry.summary.totalCurrentValue += cur;
+      pEntry.summary.totalInvested += principal;
+    });
+
+    // 7. EPF
+    (currentState.epf || []).forEach(item => {
+      const pEntry = ensurePerson(byPerson, item.holder || item.name);
+      const emp = parseFloat(item.employeeShare) || 0;
+      const empr = parseFloat(item.employerShare) || 0;
+      const pen = parseFloat(item.pensionShare) || 0;
+      const total = emp + empr + pen;
+      pEntry.epf.push({
+        name: item.name || item.holder || 'EPF Account',
+        uan: item.uan || '',
+        memberId: item.memberId || '',
+        employeeShare: r2(emp),
+        employerShare: r2(empr),
+        pensionShare: r2(pen),
+        totalBalance: r2(total),
+        goal: item.goal || ''
+      });
+      pEntry.summary.byAssetClass.epf += total;
+      pEntry.summary.totalCurrentValue += total;
+    });
+
+    // Round person summaries & build overall summary
+    const overallByAsset = {
+      mutualFunds: 0,
+      indianStocks: 0,
+      nps: 0,
+      foreignEquities: 0,
+      bankSavings: 0,
+      nsc: 0,
+      epf: 0
+    };
+    let overallCurrent = 0;
+    let overallInvested = 0;
+
+    Object.values(byPerson).forEach(pEntry => {
+      overallCurrent += pEntry.summary.totalCurrentValue;
+      overallInvested += pEntry.summary.totalInvested;
+      pEntry.summary.totalCurrentValue = r2(pEntry.summary.totalCurrentValue);
+      pEntry.summary.totalInvested = r2(pEntry.summary.totalInvested);
+      Object.keys(overallByAsset).forEach(k => {
+        overallByAsset[k] += pEntry.summary.byAssetClass[k];
+        pEntry.summary.byAssetClass[k] = r2(pEntry.summary.byAssetClass[k]);
+      });
+    });
+
+    Object.keys(overallByAsset).forEach(k => {
+      overallByAsset[k] = r2(overallByAsset[k]);
+    });
+
+    // 8. Goals summary
+    const goalValues = {};
+    const goalSIPs = {};
+    Object.values(byPerson).forEach(pEntry => {
+      pEntry.mutualFunds.forEach(m => {
+        if (!m.goal) return;
+        goalValues[m.goal] = (goalValues[m.goal] || 0) + m.currentValue;
+        goalSIPs[m.goal] = (goalSIPs[m.goal] || 0) + (m.activeMonthlySIP || 0);
+      });
+      pEntry.indianStocks.forEach(s => {
+        if (s.goal) goalValues[s.goal] = (goalValues[s.goal] || 0) + s.currentValue;
+      });
+      pEntry.nps.forEach(n => {
+        if (n.goal) goalValues[n.goal] = (goalValues[n.goal] || 0) + n.currentValue;
+      });
+      pEntry.foreignEquities.forEach(f => {
+        if (f.goal) goalValues[f.goal] = (goalValues[f.goal] || 0) + f.currentValueINR;
+      });
+      [...pEntry.bankSavings.accounts, ...pEntry.bankSavings.fds, ...pEntry.bankSavings.rds].forEach(b => {
+        if (b.goal) goalValues[b.goal] = (goalValues[b.goal] || 0) + (b.balance ?? b.principal ?? b.depositedPrincipal ?? 0);
+      });
+      pEntry.nsc.forEach(c => {
+        if (c.goal) goalValues[c.goal] = (goalValues[c.goal] || 0) + c.currentValue;
+      });
+      pEntry.epf.forEach(e => {
+        if (e.goal) goalValues[e.goal] = (goalValues[e.goal] || 0) + e.employeeShare + e.employerShare;
+      });
+    });
+
+    const allGoalNames = Array.from(new Set([...Object.keys(goalsMeta), ...Object.keys(goalValues)]));
+    const goals = allGoalNames.map(name => {
+      const meta = goalsMeta[name] || { targetAmount: 0, yearsToGoal: 10, expectedReturn: 12, inflation: 7 };
+      const current = goalValues[name] || 0;
+      const target = meta.targetAmount || 0;
+      const years = meta.yearsToGoal || 10;
+      const inflation = meta.inflation != null ? meta.inflation : 7;
+      const adjustedTarget = target > 0 ? target * Math.pow(1 + inflation / 100, years) : 0;
+      return {
+        name,
+        targetAmount: r2(target),
+        yearsToGoal: years,
+        expectedReturnPct: meta.expectedReturn || 12,
+        inflationPct: inflation,
+        adjustedTarget: r2(adjustedTarget),
+        currentValue: r2(current),
+        activeMonthlySIP: r2(goalSIPs[name] || 0),
+        progressPct: adjustedTarget > 0 ? r2((current / adjustedTarget) * 100) : 0
+      };
+    });
+
+    return {
+      currency: 'INR',
+      overallSummary: {
+        totalCurrentValue: r2(overallCurrent),
+        totalInvested: r2(overallInvested),
+        byAssetClass: overallByAsset
+      },
+      byPerson,
+      goals
+    };
+  }
+
   function exportFullBackup(appState) {
     const currentState = appState || global.appState || {};
     const personsList = getAllPersonNames(currentState);
     const data = {
       type: 'foliosense_full_backup',
-      version: '1.1',
+      version: '1.2',
       timestamp: new Date().toISOString(),
       metadata: {
         persons: personsList,
         totalAssets: Object.keys(currentState).length
       },
+      analysis: buildExportAnalysis(currentState),
       payload: {
         state: currentState,
         goals: getGoalsMap(),
