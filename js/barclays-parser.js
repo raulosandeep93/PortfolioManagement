@@ -42,7 +42,9 @@
     const colMap = {
         date:   headers.findIndex(h => h.includes('allocation date') || h.includes('award date') || h.includes('grant date') || h.includes('date')),
         qty:    headers.findIndex(h => h.includes('allocation quantity') || h.includes('outstanding quantity') || h.includes('shares awarded') || h.includes('qty') || h.includes('quantity')),
-        strike: headers.findIndex(h => h.includes('strike price') || h.includes('cost basis') || h.includes('grant price') || h.includes('strike') || h.includes('price')),
+        strike: headers.findIndex(h => h.includes('strike price') || h.includes('cost basis') || h.includes('grant price') || h.includes('strike') || h.includes('acquisition price')),
+        marketPrice: headers.findIndex(h => h.includes('market price')),
+        outValINR: headers.findIndex(h => h.includes('estimated current outstanding value')),
         vesting: headers.findIndex(h => h.includes('vesting date') || h.includes('vesting')),
         plan:   headers.findIndex(h => h.includes('plan'))
     };
@@ -51,6 +53,8 @@
     if (colMap.date === -1) colMap.date = 0;
     if (colMap.qty  === -1) colMap.qty  = 12; 
     if (colMap.strike === -1) colMap.strike = 6;
+    if (colMap.marketPrice === -1) colMap.marketPrice = 7;
+    if (colMap.outValINR === -1) colMap.outValINR = 15;
     if (colMap.vesting === -1) colMap.vesting = 9;
     if (colMap.plan === -1) colMap.plan = 2;
 
@@ -79,9 +83,17 @@
             return parseFloat(s) || 0;
         };
 
+        const qtyNum = cleanNum(qtyVal);
+        const mktPrice = colMap.marketPrice !== -1 ? cleanNum(row[colMap.marketPrice]) : 0;
+        const valINR = colMap.outValINR !== -1 ? cleanNum(row[colMap.outValINR]) : 0;
+        if (mktPrice > 0 && !result.marketPriceGBP) result.marketPriceGBP = mktPrice;
+        if (valINR > 0 && mktPrice > 0 && qtyNum > 0 && !result.gbpInrRate) {
+            result.gbpInrRate = Math.round((valINR / (qtyNum * mktPrice)) * 100) / 100;
+        }
+
         result.grants.push({
             date: String(dateVal),
-            qty: cleanNum(qtyVal),
+            qty: qtyNum,
             strike: colMap.strike !== -1 ? cleanNum(row[colMap.strike]) : 0,
             status: status,
             plan: planName

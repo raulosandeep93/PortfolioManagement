@@ -444,8 +444,8 @@
     // 4. Foreign Equities (Barclays)
     const barc = currentState.foreignEquities?.barclays;
     if (barc && Array.isArray(barc.grants)) {
-      const BARC_PRICE_GBP = 2.52;
-      const GBP_INR = 105.40;
+      const BARC_PRICE_GBP = parseFloat(barc.marketPriceGBP) || 2.52;
+      const GBP_INR = parseFloat(barc.gbpInrRate) || 105.40;
       const bHolder = barc.holder || '';
       barc.grants.forEach(g => {
         const pEntry = ensurePerson(byPerson, g.holder || bHolder);
@@ -607,6 +607,11 @@
         pEntry.advanceTax = {
           financialYear: global.AdvanceTax.getFYLabel(selectedFY),
           regime: t.regime,
+          grossTotalIncome: r2(t.grossTotalIncome),
+          taxableNormal: r2(t.taxableNormal),
+          totalSTCG: r2(t.totalSTCG),
+          totalLTCG: r2(t.totalLTCG),
+          fnoPnL: r2(t.fnoPnL),
           totalTaxLiability: r2(t.totalTaxLiability),
           tdsDeducted: r2(t.tdsDeducted),
           netAdvanceTaxPayable: r2(t.netAdvanceTaxPayable),
@@ -1445,8 +1450,8 @@
     // ── Foreign Equities (ESOPs) ──────────────────────────────────────────
     let foreignTotal = 0;
     if (state.foreignEquities?.barclays?.grants?.length > 0) {
-      const BARC_PRICE_GBP = 2.52; 
-      const GBP_INR = 105.40;
+      const BARC_PRICE_GBP = parseFloat(state.foreignEquities.barclays.marketPriceGBP) || 2.52; 
+      const GBP_INR = parseFloat(state.foreignEquities.barclays.gbpInrRate) || 105.40;
       const bHolder = state.foreignEquities.barclays.holder || '';
       state.foreignEquities.barclays.grants.forEach(g => {
         const grantHolder = g.holder || bHolder;
@@ -1588,8 +1593,8 @@
     const foreign = global.appState?.foreignEquities || {};
     if (foreign.barclays && foreign.barclays.goal) {
         const g = foreign.barclays.goal;
-        const BARC_PRICE_GBP = 2.52; 
-        const GBP_INR = 105.40;
+        const BARC_PRICE_GBP = parseFloat(foreign.barclays.marketPriceGBP) || 2.52; 
+        const GBP_INR = parseFloat(foreign.barclays.gbpInrRate) || 105.40;
         let bVal = 0;
         (foreign.barclays.grants || []).forEach(gr => {
             bVal += (parseFloat(gr.qty) || 0) * BARC_PRICE_GBP * GBP_INR;
@@ -2065,8 +2070,8 @@
       ? rawGrants.filter(g => (g.holder || barcHolder) === pFilter)
       : rawGrants;
 
-    const BARC_PRICE_GBP = 2.52; 
-    const GBP_INR = 105.40;
+    const BARC_PRICE_GBP = parseFloat(fnData.barclays.marketPriceGBP) || 2.52; 
+    const GBP_INR = parseFloat(fnData.barclays.gbpInrRate) || 105.40;
 
     let totalShares = 0;
     let totalValGBP = 0;
@@ -2151,6 +2156,7 @@
     setT('ba-total-val-inr', fmt(totalValGBP * GBP_INR));
     setT('ba-vested-split', `${vestedShares.toLocaleString()} Vested · ${unvestedShares.toLocaleString()} Unvested`);
     setT('ba-price-hint', `Price: £${BARC_PRICE_GBP.toFixed(4)}`);
+    setT('ba-fx-hint', `FX: ₹${GBP_INR.toFixed(2)}`);
     
     let xirrDisplay = '—';
     if (xirrVal != null) {

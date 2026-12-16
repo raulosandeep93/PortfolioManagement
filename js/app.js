@@ -1829,9 +1829,14 @@
                 return true;
             });
 
+            if (result.marketPriceGBP > 0) state.foreignEquities.barclays.marketPriceGBP = result.marketPriceGBP;
+            if (result.gbpInrRate > 0) state.foreignEquities.barclays.gbpInrRate = result.gbpInrRate;
+
             if (newGrants.length === 0 && result.grants.length > 0) {
+                saveState();
+                refreshDashboard();
                 UI.hideLoading();
-                UI.toast('info', 'No New Grants', 'All grants in this file were already present in your portfolio.');
+                UI.toast('info', 'Rates Updated', `Market price & FX refreshed from ${file.name}.`);
                 return;
             }
 
