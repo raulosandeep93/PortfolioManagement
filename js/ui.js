@@ -2264,7 +2264,15 @@
   function renderNSCDashboard(nscList, activePerson) {
     const rawList = nscList || [];
     const pFilter = (activePerson != null && activePerson !== '') ? activePerson : (global.appState?.activePerson || '');
-    const list = pFilter ? rawList.filter(item => item.holder === pFilter) : rawList;
+    const filtered = pFilter ? rawList.filter(item => item.holder === pFilter) : rawList;
+    const list = [...filtered].sort((a, b) => {
+      const ta = new Date(a.date).getTime();
+      const tb = new Date(b.date).getTime();
+      if (isNaN(ta) && isNaN(tb)) return 0;
+      if (isNaN(ta)) return 1;
+      if (isNaN(tb)) return -1;
+      return ta - tb;
+    });
 
     const tbody = document.getElementById('nsc-tbody');
     const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
@@ -2749,7 +2757,7 @@
       if (payments.length === 0) {
         payTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text3)">No payments logged yet. Use the form above to record a payment.</td></tr>`;
       } else {
-        const sorted = [...payments].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+        const sorted = [...payments].sort((a, b) => new Date(a.date || 0) - new Date(b.date || 0));
         payTbody.innerHTML = sorted.map(p => `
           <tr>
             <td>${fmtDate(p.date)}</td>
