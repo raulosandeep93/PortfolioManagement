@@ -1382,15 +1382,16 @@
 
     const taxPersonsContainerEl = document.getElementById('tax-persons-container');
     if (taxPersonsContainerEl) {
-        taxPersonsContainerEl.addEventListener('toggle', (e) => {
-            if (e.target && e.target.classList && e.target.classList.contains('tax-inputs-drawer')) {
-                const person = e.target.getAttribute('data-person');
+        taxPersonsContainerEl.addEventListener('click', (e) => {
+            const card = e.target.closest('.tax-person-switch-card');
+            if (card) {
+                const person = card.getAttribute('data-person');
                 if (person) {
-                    if (!state.taxDrawerOpen) state.taxDrawerOpen = {};
-                    state.taxDrawerOpen[person] = e.target.open;
+                    state.selectedTaxPerson = person;
+                    UI.renderTaxDashboard(state, state.activePerson || '');
                 }
             }
-        }, true);
+        });
     }
 
     const taxUniversalInput = document.getElementById('tax-universal-file-input');
@@ -1401,7 +1402,7 @@
             if (files.length === 0 || !global.TaxParsers) return;
 
             const allNames = UI.getAllPersonNames ? UI.getAllPersonNames(state) : [];
-            const targetPerson = state.activePerson || allNames[0] || '';
+            const targetPerson = state.activePerson || state.selectedTaxPerson || allNames[0] || '';
             if (!targetPerson) {
                 UI.toast('warning', 'No Person Selected', 'Tag a holder name on any uploaded statement first, or select a person tab.');
                 return;

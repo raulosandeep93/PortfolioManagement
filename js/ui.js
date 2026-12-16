@@ -2902,7 +2902,39 @@
     const fyKey = String(selectedFY);
     const allProfiles = (state?.taxProfiles && state.taxProfiles[fyKey]) || {};
 
-    container.innerHTML = targetNames.map(name => {
+    let selectedPerson = pFilter || state?.selectedTaxPerson || targetNames[0];
+    if (!targetNames.includes(selectedPerson)) selectedPerson = targetNames[0];
+    if (state) state.selectedTaxPerson = selectedPerson;
+
+    const personSwitchCards = targetNames.length > 1 ? `
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:12px">
+        ${targetNames.map(name => {
+          const prof = allProfiles[name] || {};
+          const res = global.AdvanceTax.computeTaxForPerson(state, name, prof, selectedFY);
+          const color = personColorByName(name);
+          const escName = name.replace(/"/g, '&quot;');
+          const isSelected = name === selectedPerson;
+          const slipsCount = global.AdvanceTax.summarizeMonthlySlips(prof).recordedCount;
+          const docsCount = (prof.forecastFilename ? 1 : 0) + (slipsCount > 0 ? 1 : 0) + (prof.taxPnlFilename ? 1 : 0) + (prof.dhanPnlFilename ? 1 : 0);
+          return `
+            <button type="button" class="tax-person-switch-card" data-person="${escName}" style="text-align:left; cursor:pointer; background:var(--surface); border:${isSelected ? `2px solid ${color}` : '1px solid var(--border)'}; border-radius:12px; padding:14px 16px; transition:border-color 0.15s; box-shadow:${isSelected ? `0 0 0 3px ${color}22` : 'none'}">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px">
+                <div style="display:flex; align-items:center; gap:8px">
+                  <span style="width:10px; height:10px; border-radius:50%; background:${color}; display:inline-block"></span>
+                  <strong style="font-size:14px; color:var(--text1)">${name}</strong>
+                </div>
+                <span style="font-size:11px; color:var(--text3)">${docsCount > 0 ? `${docsCount} doc${docsCount > 1 ? 's' : ''}` : 'No docs'}</span>
+              </div>
+              <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text2)">
+                <span>Tax: <strong>${fmt(res.totalTaxLiability)}</strong></span>
+                <span class="${res.remainingTax > 0 ? 'negative' : 'positive'}">Due: <strong>${fmt(res.remainingTax)}</strong></span>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>` : '';
+
+    container.innerHTML = personSwitchCards + [selectedPerson].map(name => {
       const prof = allProfiles[name] || {};
       const res = global.AdvanceTax.computeTaxForPerson(state, name, prof, selectedFY);
       const color = personColorByName(name);
@@ -2914,22 +2946,9 @@
       const monthlySlips = prof.monthlySlips || {};
       const fyMonths = global.AdvanceTax.FY_MONTHS || ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
 
-      const docBadges = [];
-      if (prof.forecastFilename) docBadges.push('Forecast ✓');
-      if (slipsSummary.recordedCount > 0) docBadges.push(`Slips (${slipsSummary.recordedCount}/12)`);
-      if (prof.taxPnlFilename) docBadges.push('Zerodha P&L ✓');
-      if (prof.dhanPnlFilename) docBadges.push('Dhan F&O ✓');
-      const hasTaxData = docBadges.length > 0 || (parseFloat(prof.salaryIncome) || 0) > 0 || res.totalTaxLiability > 0;
-      const isDrawerOpen = (state.taxDrawerOpen && state.taxDrawerOpen[name] !== undefined)
-        ? state.taxDrawerOpen[name]
-        : !hasTaxData;
-      const drawerStatusText = docBadges.length > 0
-        ? docBadges.join(' · ')
-        : ((parseFloat(prof.salaryIncome) || 0) > 0 ? 'Manual Salary Entered' : 'No tax docs uploaded yet — click to add');
-
       return `
         <div class="table-section tax-person-card" style="padding:20px; border:1px solid var(--border); border-radius:12px">
-          <div class="table-header-row" style="flex-wrap:wrap; gap:12px; margin-bottom:16px">
+          <div class="table-header-row" style="flex-wrap:wrap; gap:12px; margin-bottom:14px">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
               <span class="tab-dot" style="width:10px; height:10px; border-radius:50%; background:${color}; display:inline-block"></span>
               <h3 class="table-heading" style="margin:0">${name}</h3>
@@ -2947,6 +2966,33 @@
                 <option value="senior" ${prof.ageGroup === 'senior' ? 'selected' : ''}>Senior (60–79)</option>
                 <option value="superSenior" ${prof.ageGroup === 'superSenior' ? 'selected' : ''}>Super Senior (80+)</option>
               </select>
+            </div>
+          </div>
+
+          <!-- Top Upload Bar: Always visible -->
+          <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:16px">
+            <div style="font-size:11px; font-weight:600; color:var(--text3); text-transform:uppercase; letter-spacing:0.04em; margin-bottom:8px">Upload Tax Documents for ${name}</div>
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px">
+              <div style="display:flex; flex-direction:column; gap:4px">
+                <input type="file" class="tax-forecast-file" data-person="${escName}" accept=".pdf,.xlsx,.xls,.csv" style="display:none" />
+                <button type="button" class="btn btn-ghost btn-upload-tax-forecast" data-person="${escName}" style="justify-content:flex-start; font-size:12px; padding:7px 10px">📄 Tax Forecast (PDF/XLSX)</button>
+                <span style="font-size:11px; color:${prof.forecastFilename ? '#10b981' : 'var(--text3)'}; padding-left:4px">${prof.forecastFilename ? `✓ ${prof.forecastFilename}` : 'Not uploaded'}</span>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:4px">
+                <input type="file" class="tax-slips-file" data-person="${escName}" accept=".pdf" multiple style="display:none" />
+                <button type="button" class="btn btn-ghost btn-upload-tax-slips" data-person="${escName}" style="justify-content:flex-start; font-size:12px; padding:7px 10px">📑 Monthly Salary Slips (PDF)</button>
+                <span style="font-size:11px; color:${slipsSummary.recordedCount > 0 ? '#10b981' : 'var(--text3)'}; padding-left:4px">${slipsSummary.recordedCount > 0 ? `✓ ${slipsSummary.recordedCount}/12 months loaded` : 'Not uploaded'}</span>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:4px">
+                <input type="file" class="tax-pnl-file" data-person="${escName}" accept=".xlsx,.xls,.csv" style="display:none" />
+                <button type="button" class="btn btn-ghost btn-upload-tax-pnl" data-person="${escName}" style="justify-content:flex-start; font-size:12px; padding:7px 10px">📊 Zerodha Tax P&amp;L</button>
+                <span style="font-size:11px; color:${prof.taxPnlFilename ? '#10b981' : 'var(--text3)'}; padding-left:4px">${prof.taxPnlFilename ? `✓ ${prof.taxPnlFilename}` : 'Not uploaded'}</span>
+              </div>
+              <div style="display:flex; flex-direction:column; gap:4px">
+                <input type="file" class="dhan-pnl-file" data-person="${escName}" accept=".xlsx,.xls,.csv" style="display:none" />
+                <button type="button" class="btn btn-ghost btn-upload-dhan-pnl" data-person="${escName}" style="justify-content:flex-start; font-size:12px; padding:7px 10px">📈 Dhan F&amp;O / Tax P&amp;L</button>
+                <span style="font-size:11px; color:${prof.dhanPnlFilename ? '#10b981' : 'var(--text3)'}; padding-left:4px">${prof.dhanPnlFilename ? `✓ ${prof.dhanPnlFilename}` : 'Not uploaded'}</span>
+              </div>
             </div>
           </div>
 
@@ -2973,7 +3019,7 @@
             </div>
           </div>
 
-          <!-- Results First: Tax Computation & Quarterly Schedule -->
+          <!-- Tax Computation & Quarterly Schedule -->
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-bottom:16px">
             <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
               <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:10px; text-transform:uppercase; letter-spacing:0.04em">Tax Computation Breakdown</div>
@@ -3017,149 +3063,120 @@
             </div>
           </div>
 
-          <!-- Collapsible Drawer: Tax Inputs & Uploaded Docs -->
-          <details class="tax-inputs-drawer" data-person="${escName}" ${isDrawerOpen ? 'open' : ''} style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:12px 14px">
-            <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:13px; font-weight:600; color:var(--text2); list-style:none">
-              <span>⚙️ Tax Inputs &amp; Uploaded Docs</span>
-              <span style="font-size:12px; font-weight:500; color:var(--text3)">${drawerStatusText}</span>
-            </summary>
+          <!-- Always-Visible Inputs & Auto-Pulled Portfolio Data -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px">
+            <div style="display:flex; flex-direction:column; gap:12px">
+              <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+                <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.04em">Auto-Pulled from Portfolio (${global.AdvanceTax.getFYLabel(selectedFY)})</div>
+                <div style="display:grid; grid-template-columns:1fr auto; row-gap:6px; column-gap:12px; font-size:13px">
+                  <span style="color:var(--text3)">MF Equity STCG (20% u/s 111A)</span><strong>${fmt(res.auto.mfEquitySTCG)}</strong>
+                  <span style="color:var(--text3)">MF Equity LTCG (12.5% u/s 112A)</span><strong>${fmt(res.auto.mfEquityLTCG)}</strong>
+                  <span style="color:var(--text3)">MF Debt / Other Gains (Slab)</span><strong>${fmt(res.auto.mfDebtGain)}</strong>
+                  <span style="color:var(--text3)">MF Dividends (Slab)</span><strong>${fmt(res.auto.mfDividends)}</strong>
+                  <span style="color:var(--text3)">Bank / FD / RD Interest (Est. Annual)</span><strong>${fmt(res.auto.savingsInterest + res.auto.fdRdInterest)}</strong>
+                  <span style="color:var(--text3)">NSC Accrued Interest (Est. Annual)</span><strong>${fmt(res.auto.nscInterest)}</strong>
+                </div>
+              </div>
 
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px; margin-top:14px; padding-top:14px; border-top:1px solid var(--border)">
-              <div style="display:flex; flex-direction:column; gap:12px">
-                <div style="border:1px solid var(--border); border-radius:8px; padding:12px">
-                  <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.04em">Auto-Pulled from Portfolio (${global.AdvanceTax.getFYLabel(selectedFY)})</div>
-                  <div style="display:grid; grid-template-columns:1fr auto; row-gap:6px; column-gap:12px; font-size:13px">
-                    <span style="color:var(--text3)">MF Equity STCG (20% u/s 111A)</span><strong>${fmt(res.auto.mfEquitySTCG)}</strong>
-                    <span style="color:var(--text3)">MF Equity LTCG (12.5% u/s 112A)</span><strong>${fmt(res.auto.mfEquityLTCG)}</strong>
-                    <span style="color:var(--text3)">MF Debt / Other Gains (Slab)</span><strong>${fmt(res.auto.mfDebtGain)}</strong>
-                    <span style="color:var(--text3)">MF Dividends (Slab)</span><strong>${fmt(res.auto.mfDividends)}</strong>
-                    <span style="color:var(--text3)">Bank / FD / RD Interest (Est. Annual)</span><strong>${fmt(res.auto.savingsInterest + res.auto.fdRdInterest)}</strong>
-                    <span style="color:var(--text3)">NSC Accrued Interest (Est. Annual)</span><strong>${fmt(res.auto.nscInterest)}</strong>
+              <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px">
+                  <span style="font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.04em">Salary &amp; TDS Source</span>
+                  <div style="display:flex; gap:4px; flex-wrap:wrap">
+                    <button type="button" class="btn ${salarySource === 'manual' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="manual" style="padding:3px 9px; font-size:11px">Manual</button>
+                    <button type="button" class="btn ${salarySource === 'forecast' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="forecast" style="padding:3px 9px; font-size:11px">Tax Forecast</button>
+                    <button type="button" class="btn ${salarySource === 'slips' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="slips" style="padding:3px 9px; font-size:11px">Monthly Slips (${slipsSummary.recordedCount}/12)</button>
                   </div>
                 </div>
 
-                <div style="border:1px solid var(--border); border-radius:8px; padding:12px">
-                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px">
-                    <span style="font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.04em">Salary &amp; TDS Source</span>
-                    <div style="display:flex; gap:4px; flex-wrap:wrap">
-                      <button type="button" class="btn ${salarySource === 'manual' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="manual" style="padding:3px 9px; font-size:11px">Manual</button>
-                      <button type="button" class="btn ${salarySource === 'forecast' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="forecast" style="padding:3px 9px; font-size:11px">Tax Forecast</button>
-                      <button type="button" class="btn ${salarySource === 'slips' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="slips" style="padding:3px 9px; font-size:11px">Monthly Slips (${slipsSummary.recordedCount}/12)</button>
-                    </div>
-                  </div>
-
-                  ${salarySource === 'forecast' ? `
-                  <div style="margin-bottom:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-                    <input type="file" class="tax-forecast-file" data-person="${escName}" accept=".pdf,.xlsx,.xls,.csv" style="display:none" />
-                    <button type="button" class="btn btn-ghost btn-upload-tax-forecast" data-person="${escName}" style="padding:4px 10px; font-size:12px">📄 Upload Tax Forecast (PDF/XLSX/CSV)</button>
-                    ${prof.forecastFilename ? `<span style="font-size:11px; color:var(--text3)">Loaded: ${prof.forecastFilename}</span>` : ''}
-                  </div>` : ''}
-
-                  ${salarySource === 'slips' ? `
-                  <div style="margin-bottom:10px; display:flex; flex-direction:column; gap:8px">
-                    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px">
-                      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
-                        <input type="file" class="tax-slips-file" data-person="${escName}" accept=".pdf" multiple style="display:none" />
-                        <button type="button" class="btn btn-ghost btn-upload-tax-slips" data-person="${escName}" style="padding:4px 10px; font-size:12px">📑 Upload Salary Slip PDF(s)</button>
-                      </div>
-                      <label style="font-size:11px; color:var(--text2); display:flex; align-items:center; gap:5px; cursor:pointer">
-                        <input type="checkbox" class="tax-project-slips-cb" data-person="${escName}" ${prof.projectSlips !== false ? 'checked' : ''} />
-                        Project remaining ${slipsSummary.remainingMonths} mo
-                      </label>
-                    </div>
-                    <div style="font-size:12px; color:var(--text2); display:flex; gap:14px; flex-wrap:wrap">
+                ${salarySource === 'slips' ? `
+                <div style="display:flex; flex-direction:column; gap:8px">
+                  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px">
+                    <div style="font-size:12px; color:var(--text2); display:flex; gap:12px; flex-wrap:wrap">
                       <span>YTD Gross: <strong>${fmt(slipsSummary.ytdGross)}</strong></span>
                       <span>YTD TDS: <strong>${fmt(slipsSummary.ytdTDS)}</strong></span>
-                      <span>Used Annual: <strong>${fmt(slipsSummary.projectedGross)}</strong> (TDS: <strong>${fmt(slipsSummary.projectedTDS)}</strong>)</span>
+                      <span>Annual: <strong>${fmt(slipsSummary.projectedGross)}</strong></span>
                     </div>
-                    <div style="max-height:190px; overflow-y:auto; border:1px solid var(--border); border-radius:8px">
-                      <table class="txn-table" style="font-size:12px">
-                        <thead><tr><th>Month</th><th style="text-align:right">Gross (₹)</th><th style="text-align:right">TDS (₹)</th></tr></thead>
-                        <tbody>
-                          ${fyMonths.map(m => {
-                            const row = monthlySlips[m] || {};
-                            return `<tr>
-                              <td><strong>${m}</strong></td>
-                              <td style="text-align:right"><input type="number" class="form-input tax-slip-input" data-person="${escName}" data-month="${m}" data-subfield="gross" value="${valOrEmpty(row.gross)}" placeholder="0" style="width:105px; text-align:right; padding:2px 6px; font-size:12px" /></td>
-                              <td style="text-align:right"><input type="number" class="form-input tax-slip-input" data-person="${escName}" data-month="${m}" data-subfield="tds" value="${valOrEmpty(row.tds)}" placeholder="0" style="width:90px; text-align:right; padding:2px 6px; font-size:12px" /></td>
-                            </tr>`;
-                          }).join('')}
-                        </tbody>
-                      </table>
-                    </div>
-                    <div>
-                      <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Other / Bank FD TDS (₹)</label>
-                      <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="otherTDS" value="${valOrEmpty(prof.otherTDS)}" placeholder="0" style="width:100%" />
-                    </div>
-                  </div>` : `
-                  <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
-                    <div>
-                      <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Gross Annual Salary</label>
-                      <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="salaryIncome" value="${valOrEmpty(prof.salaryIncome)}" placeholder="0" style="width:100%" />
-                    </div>
-                    <div>
-                      <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Total TDS Deducted / Est.</label>
-                      <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="tdsDeducted" value="${valOrEmpty(prof.tdsDeducted)}" placeholder="0" style="width:100%" />
-                    </div>
-                  </div>`}
-                </div>
-              </div>
-
-              <div style="border:1px solid var(--border); border-radius:8px; padding:12px">
-                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px">
-                  <span style="font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.04em">Capital Gains, F&amp;O &amp; Deductions (₹)</span>
-                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
-                    <input type="file" class="tax-pnl-file" data-person="${escName}" accept=".xlsx,.xls,.csv" style="display:none" />
-                    <button type="button" class="btn btn-ghost btn-upload-tax-pnl" data-person="${escName}" style="padding:3px 9px; font-size:11px">📊 Zerodha Tax P&amp;L</button>
-                    <input type="file" class="dhan-pnl-file" data-person="${escName}" accept=".xlsx,.xls,.csv" style="display:none" />
-                    <button type="button" class="btn btn-ghost btn-upload-dhan-pnl" data-person="${escName}" style="padding:3px 9px; font-size:11px">📈 Dhan F&amp;O / Tax P&amp;L</button>
+                    <label style="font-size:11px; color:var(--text2); display:flex; align-items:center; gap:5px; cursor:pointer">
+                      <input type="checkbox" class="tax-project-slips-cb" data-person="${escName}" ${prof.projectSlips !== false ? 'checked' : ''} />
+                      Project remaining ${slipsSummary.remainingMonths} mo
+                    </label>
                   </div>
-                </div>
-                ${prof.taxPnlFilename ? `<div style="font-size:11px; color:var(--text3); margin-bottom:4px">Zerodha: ${prof.taxPnlFilename}</div>` : ''}
-                ${prof.dhanPnlFilename ? `<div style="font-size:11px; color:var(--text3); margin-bottom:8px">Dhan: ${prof.dhanPnlFilename}</div>` : ''}
-
+                  <div style="max-height:190px; overflow-y:auto; border:1px solid var(--border); border-radius:8px">
+                    <table class="txn-table" style="font-size:12px">
+                      <thead><tr><th>Month</th><th style="text-align:right">Gross (₹)</th><th style="text-align:right">TDS (₹)</th></tr></thead>
+                      <tbody>
+                        ${fyMonths.map(m => {
+                          const row = monthlySlips[m] || {};
+                          return `<tr>
+                            <td><strong>${m}</strong></td>
+                            <td style="text-align:right"><input type="number" class="form-input tax-slip-input" data-person="${escName}" data-month="${m}" data-subfield="gross" value="${valOrEmpty(row.gross)}" placeholder="0" style="width:105px; text-align:right; padding:2px 6px; font-size:12px" /></td>
+                            <td style="text-align:right"><input type="number" class="form-input tax-slip-input" data-person="${escName}" data-month="${m}" data-subfield="tds" value="${valOrEmpty(row.tds)}" placeholder="0" style="width:90px; text-align:right; padding:2px 6px; font-size:12px" /></td>
+                          </tr>`;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Other / Bank FD TDS (₹)</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="otherTDS" value="${valOrEmpty(prof.otherTDS)}" placeholder="0" style="width:100%" />
+                  </div>
+                </div>` : `
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
                   <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">F&amp;O Net P&amp;L (Slab)</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="fnoPnL" value="${valOrEmpty(prof.fnoPnL)}" placeholder="0" style="width:100%" />
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Gross Annual Salary</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="salaryIncome" value="${valOrEmpty(prof.salaryIncome)}" placeholder="0" style="width:100%" />
                   </div>
                   <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stocks Realized STCG</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockSTCG" value="${valOrEmpty(prof.stockSTCG)}" placeholder="0" style="width:100%" />
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Total TDS Deducted / Est.</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="tdsDeducted" value="${valOrEmpty(prof.tdsDeducted)}" placeholder="0" style="width:100%" />
                   </div>
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stocks Realized LTCG</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockLTCG" value="${valOrEmpty(prof.stockLTCG)}" placeholder="0" style="width:100%" />
-                  </div>
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stock Dividends</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockDividends" value="${valOrEmpty(prof.stockDividends)}" placeholder="0" style="width:100%" />
-                  </div>
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Other Income (Rent/Misc)</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="otherIncome" value="${valOrEmpty(prof.otherIncome)}" placeholder="0" style="width:100%" />
-                  </div>
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">NPS 80CCD(2) / 1B</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deductionNPS" value="${valOrEmpty(prof.deductionNPS)}" placeholder="0" style="width:100%" />
-                  </div>
-                  ${isOld ? `
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">80C (Max ₹1.5L)</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deduction80C" value="${valOrEmpty(prof.deduction80C)}" placeholder="0" style="width:100%" />
-                  </div>
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">80D Medical Insurance</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deduction80D" value="${valOrEmpty(prof.deduction80D)}" placeholder="0" style="width:100%" />
-                  </div>
-                  <div>
-                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">HRA / Home Loan 24(b)</label>
-                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deductionOther" value="${valOrEmpty(prof.deductionOther)}" placeholder="0" style="width:100%" />
-                  </div>` : ''}
-                </div>
+                </div>`}
               </div>
             </div>
-          </details>
+
+            <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+              <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:10px; text-transform:uppercase; letter-spacing:0.04em">Capital Gains, F&amp;O &amp; Deductions (₹)</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">F&amp;O Net P&amp;L (Slab)</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="fnoPnL" value="${valOrEmpty(prof.fnoPnL)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stocks Realized STCG</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockSTCG" value="${valOrEmpty(prof.stockSTCG)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stocks Realized LTCG</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockLTCG" value="${valOrEmpty(prof.stockLTCG)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stock Dividends</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockDividends" value="${valOrEmpty(prof.stockDividends)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Other Income (Rent/Misc)</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="otherIncome" value="${valOrEmpty(prof.otherIncome)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">NPS 80CCD(2) / 1B</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deductionNPS" value="${valOrEmpty(prof.deductionNPS)}" placeholder="0" style="width:100%" />
+                </div>
+                ${isOld ? `
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">80C (Max ₹1.5L)</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deduction80C" value="${valOrEmpty(prof.deduction80C)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">80D Medical Insurance</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deduction80D" value="${valOrEmpty(prof.deduction80D)}" placeholder="0" style="width:100%" />
+                </div>
+                <div>
+                  <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">HRA / Home Loan 24(b)</label>
+                  <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deductionOther" value="${valOrEmpty(prof.deductionOther)}" placeholder="0" style="width:100%" />
+                </div>` : ''}
+              </div>
+            </div>
+          </div>
 
           ${res.auto.realizedEvents.length > 0 ? `
           <details style="margin-top:14px; font-size:12px; color:var(--text3)">
