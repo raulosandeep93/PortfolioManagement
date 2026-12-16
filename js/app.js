@@ -1252,6 +1252,91 @@
         });
     }
 
+    // Property Cost & Payment Tracker Controls
+    const propSection = document.getElementById('debt-property-section');
+    if (propSection) {
+        const getActivePropLoan = () => {
+            const selId = state.selectedDebtSimId || document.getElementById('debt-prop-select')?.value;
+            return (state.debts || []).find(d => String(d.id) === String(selId)) || (state.debts || [])[0];
+        };
+
+        propSection.addEventListener('change', (e) => {
+            if (e.target.id === 'debt-prop-select') {
+                state.selectedDebtSimId = e.target.value;
+                UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+                return;
+            }
+            if (e.target.classList.contains('debt-cost-input')) {
+                const loan = getActivePropLoan();
+                if (!loan) return;
+                const field = e.target.getAttribute('data-field');
+                if (!field) return;
+                if (!loan.propertyCosts) loan.propertyCosts = {};
+                loan.propertyCosts[field] = Math.max(0, parseFloat(e.target.value) || 0);
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+            }
+        });
+
+        const addPayBtn = document.getElementById('btn-add-debt-payment');
+        if (addPayBtn) {
+            addPayBtn.addEventListener('click', () => {
+                const loan = getActivePropLoan();
+                if (!loan) return;
+                const dateEl = document.getElementById('debt-pay-date');
+                const catEl = document.getElementById('debt-pay-category');
+                const srcEl = document.getElementById('debt-pay-source');
+                const amtEl = document.getElementById('debt-pay-amount');
+                const notesEl = document.getElementById('debt-pay-notes');
+
+                const amount = parseFloat(amtEl?.value) || 0;
+                if (amount <= 0) {
+                    UI.toast('warning', 'Invalid Amount', 'Please enter a payment amount greater than zero.');
+                    return;
+                }
+                const date = dateEl?.value || new Date().toISOString().slice(0, 10);
+                const category = catEl?.value || 'agreementValue';
+                const source = srcEl?.value || 'Own Funds';
+                const notes = (notesEl?.value || '').trim();
+
+                if (!Array.isArray(loan.payments)) loan.payments = [];
+                loan.payments.push({
+                    id: Date.now(),
+                    date,
+                    category,
+                    source,
+                    amount,
+                    notes
+                });
+
+                if (amtEl) amtEl.value = '';
+                if (notesEl) notesEl.value = '';
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+                UI.toast('success', 'Payment Logged', `Recorded ₹${amount.toLocaleString('en-IN')} payment.`);
+            });
+        }
+
+        const payTbody = document.getElementById('debt-payments-tbody');
+        if (payTbody) {
+            payTbody.addEventListener('click', (e) => {
+                const delBtn = e.target.closest('.btn-delete-debt-payment');
+                if (!delBtn) return;
+                const loanId = delBtn.getAttribute('data-loan-id');
+                const payId = delBtn.getAttribute('data-pay-id');
+                const loan = (state.debts || []).find(d => String(d.id) === String(loanId));
+                if (!loan || !Array.isArray(loan.payments)) return;
+                loan.payments = loan.payments.filter(p => String(p.id) !== String(payId));
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+                UI.toast('info', 'Payment Deleted', 'Removed payment entry.');
+            });
+        }
+    }
+
     // Advance Tax FY selector & per-person input delegation
     const taxFySelect = document.getElementById('tax-fy-select');
     if (taxFySelect) {

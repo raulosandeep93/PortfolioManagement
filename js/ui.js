@@ -2582,7 +2582,121 @@
       }
     }
 
+    renderDebtPropertyTracker(list);
     renderDebtSimulator(list);
+  }
+
+  function renderDebtPropertyTracker(list) {
+    const propSection = document.getElementById('debt-property-section');
+    if (!propSection) return;
+    if (!list || list.length === 0) {
+      propSection.style.display = 'none';
+      return;
+    }
+    propSection.style.display = '';
+
+    const selectedId = global.appState?.selectedDebtSimId;
+    const activeLoan = list.find(d => String(d.id) === String(selectedId)) || list[0];
+    const sel = document.getElementById('debt-prop-select');
+    if (sel) {
+      sel.innerHTML = list.map(d => `<option value="${d.id}" ${d.id === activeLoan.id ? 'selected' : ''}>${d.type || 'Home Loan'} — ${d.lender || 'Bank'}${d.holder ? ` (${d.holder})` : ''}</option>`).join('');
+    }
+
+    const costs = activeLoan.propertyCosts || {};
+    const fields = [
+      { id: 'debt-cost-agreement', field: 'agreementValue', label: 'Agreement Value' },
+      { id: 'debt-cost-stamp',     field: 'stampDuty',      label: 'Stamp Duty' },
+      { id: 'debt-cost-reg',       field: 'registration',   label: 'Registration' },
+      { id: 'debt-cost-gst',       field: 'gst',            label: 'GST' },
+      { id: 'debt-cost-legal',     field: 'legal',          label: 'Legal' }
+    ];
+
+    fields.forEach(f => {
+      const el = document.getElementById(f.id);
+      if (el) {
+        const v = parseFloat(costs[f.field]) || 0;
+        el.value = v > 0 ? v : '';
+      }
+    });
+
+    const payments = Array.isArray(activeLoan.payments) ? activeLoan.payments : [];
+    const paidByCat = {};
+    let ownFundsPaid = 0;
+    let principalLogged = 0;
+
+    payments.forEach(p => {
+      const amt = parseFloat(p.amount) || 0;
+      const cat = p.category || 'Agreement Value';
+      paidByCat[cat] = (paidByCat[cat] || 0) + amt;
+      if (p.source === 'Own Funds') ownFundsPaid += amt;
+      if (cat === 'Loan Principal') principalLogged += amt;
+    });
+
+    let totalPropCost = 0;
+    let totalPropPaid = 0;
+    const breakdownBody = document.getElementById('debt-cost-breakdown-tbody');
+    if (breakdownBody) {
+      breakdownBody.innerHTML = fields.map(f => {
+        const tot = parseFloat(costs[f.field]) || 0;
+        const paid = paidByCat[f.label] || 0;
+        const left = Math.max(0, tot - paid);
+        totalPropCost += tot;
+        totalPropPaid += paid;
+        return `<tr>
+          <td>${f.label}</td>
+          <td style="text-align:right">${fmt(tot)}</td>
+          <td style="text-align:right" class="positive">${fmt(paid)}</td>
+          <td style="text-align:right" class="${left > 0 ? 'negative' : 'positive'}"><strong>${fmt(left)}</strong></td>
+        </tr>`;
+      }).join('');
+    }
+
+    const propLeft = Math.max(0, totalPropCost - totalPropPaid);
+    const loanTaken = parseFloat(activeLoan.sanctionedAmount) || parseFloat(activeLoan.outstanding) || 0;
+    const baseOutstanding = parseFloat(activeLoan.outstanding) || 0;
+    const principalLeft = Math.max(0, baseOutstanding - principalLogged);
+    const principalPaidTotal = Math.max(0, loanTaken - principalLeft);
+
+    let interestLeft = 0;
+    if (global.Analytics?.computeLoanAmortization) {
+      const sim = global.Analytics.computeLoanAmortization({ ...activeLoan, outstanding: principalLeft });
+      interestLeft = sim.withPrepay.totalInterest || 0;
+    }
+    const overallLeft = propLeft + principalLeft + interestLeft;
+
+    const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    setT('debt-ro-total-cost', fmt(totalPropCost));
+    setT('debt-ro-prop-left', `Paid: ${fmt(totalPropPaid)} · Left: ${fmt(propLeft)}`);
+    setT('debt-ro-loan-taken', fmt(loanTaken));
+    setT('debt-ro-own-paid', `Own Funds Paid: ${fmt(ownFundsPaid)}`);
+    setT('debt-ro-principal-left', fmt(principalLeft));
+    setT('debt-ro-principal-paid', `Principal Paid: ${fmt(principalPaidTotal)}`);
+    setT('debt-ro-interest-left', fmt(interestLeft));
+    setT('debt-ro-overall-left', fmt(overallLeft));
+
+    const payDateEl = document.getElementById('debt-pay-date');
+    if (payDateEl && !payDateEl.value) payDateEl.value = new Date().toISOString().split('T')[0];
+
+    const payTbody = document.getElementById('debt-payments-tbody');
+    if (payTbody) {
+      if (payments.length === 0) {
+        payTbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text3)">No payments logged yet. Use the form above to record a payment.</td></tr>`;
+      } else {
+        const sorted = [...payments].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+        payTbody.innerHTML = sorted.map(p => `
+          <tr>
+            <td>${fmtDate(p.date)}</td>
+            <td><strong>${p.category}</strong></td>
+            <td>${p.source || 'Own Funds'}</td>
+            <td style="color:var(--text3)">${p.notes || '—'}</td>
+            <td style="text-align:right"><strong>${fmt(p.amount)}</strong></td>
+            <td style="text-align:right">
+              <button type="button" class="btn-icon btn-delete-debt-payment" data-loan-id="${activeLoan.id}" data-pay-id="${p.id}" title="Delete" style="background:none; border:none; cursor:pointer; opacity:0.6">🗑️</button>
+            </td>
+          </tr>
+        `).join('');
+      }
+    }
   }
 
   let debtAmortChart = null;
@@ -2609,7 +2723,13 @@
     if (extraEl) extraEl.value = activeLoan.extraEmisPerYear || 0;
     if (hikeEl) hikeEl.value = activeLoan.annualEmiHikePct || 0;
 
-    const sim = global.Analytics.computeLoanAmortization(activeLoan);
+    const principalLogged = (Array.isArray(activeLoan.payments) ? activeLoan.payments : [])
+      .filter(p => p.category === 'Loan Principal')
+      .reduce((s, p) => s + (parseFloat(p.amount) || 0), 0);
+    const effectiveLoan = principalLogged > 0
+      ? { ...activeLoan, outstanding: Math.max(0, (parseFloat(activeLoan.outstanding) || 0) - principalLogged) }
+      : activeLoan;
+    const sim = global.Analytics.computeLoanAmortization(effectiveLoan);
     const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
 
     setT('debt-sim-base-int', fmt(sim.baseline.totalInterest));
