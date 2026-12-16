@@ -39,6 +39,10 @@
     let mfDebtGain = 0;
     let mfDividends = 0;
     const realizedEvents = [];
+    const eligibleLTCGSchemes = [];
+    const now = new Date();
+    const lotRefDate = end < now ? end : now;
+    const liveNavMap = state.liveNavMap || {};
 
     // 1. Mutual Funds (FIFO realized gains + dividends in FY)
     (state.portfolios || []).forEach(portfolio => {
@@ -122,6 +126,39 @@
               }
             }
           }
+
+          // Remaining open equity-oriented lots eligible for LTCG (> 365 days held)
+          if (isEquityOriented && lots.length > 0) {
+            const liveEntry = scheme.amfiCode ? liveNavMap[scheme.amfiCode] : null;
+            const lastTxnNav = txns.length > 0 ? (parseFloat(txns[txns.length - 1].nav) || 0) : 0;
+            const currentNav = parseFloat(liveEntry?.nav || scheme.closingNav || scheme.latestNav || lastTxnNav) || 0;
+            if (currentNav > 0) {
+              const ltcgLots = [];
+              let eligibleUnits = 0;
+              let eligibleValue = 0;
+              let unrealizedLTCG = 0;
+              for (const lot of lots) {
+                if (daysBetween(lot.date, lotRefDate) > 365 && lot.units > 0.001) {
+                  const gainPerUnit = currentNav - lot.costPerUnit;
+                  ltcgLots.push({ units: lot.units, costPerUnit: lot.costPerUnit, gainPerUnit });
+                  eligibleUnits += lot.units;
+                  eligibleValue += lot.units * currentNav;
+                  unrealizedLTCG += lot.units * gainPerUnit;
+                }
+              }
+              if (eligibleUnits > 0.001) {
+                eligibleLTCGSchemes.push({
+                  schemeName: scheme.name || 'MF Scheme',
+                  folio: folio.folioNumber || '',
+                  currentNav,
+                  eligibleUnits,
+                  eligibleValue,
+                  unrealizedLTCG,
+                  ltcgLots
+                });
+              }
+            }
+          }
         });
       });
     });
@@ -166,7 +203,8 @@
       savingsInterest,
       fdRdInterest,
       nscInterest,
-      realizedEvents
+      realizedEvents,
+      eligibleLTCGSchemes
     };
   }
 
@@ -369,6 +407,46 @@
       dueNow: Math.max(0, q.cumTarget - q.cumPaid)
     }));
 
+    const LTCG_EXEMPTION_LIMIT = 125000;
+    const realizedLTCGTotal = totalLTCG;
+    const ltcgHeadroom = Math.max(0, LTCG_EXEMPTION_LIMIT - Math.max(0, realizedLTCGTotal));
+    let remHeadroom = ltcgHeadroom;
+    let totalEligibleUnrealizedLTCG = 0;
+    const harvestSuggestions = (auto.eligibleLTCGSchemes || []).map(sc => {
+      totalEligibleUnrealizedLTCG += sc.unrealizedLTCG;
+      let sugUnits = 0;
+      let sugAmount = 0;
+      let sugGain = 0;
+      if (remHeadroom > 1 && sc.unrealizedLTCG > 0) {
+        for (const lot of sc.ltcgLots) {
+          if (remHeadroom <= 1) break;
+          if (lot.gainPerUnit <= 0) continue;
+          const maxGainInLot = lot.units * lot.gainPerUnit;
+          if (maxGainInLot <= remHeadroom) {
+            sugUnits += lot.units;
+            sugAmount += lot.units * sc.currentNav;
+            sugGain += maxGainInLot;
+            remHeadroom -= maxGainInLot;
+          } else {
+            const partialUnits = remHeadroom / lot.gainPerUnit;
+            sugUnits += partialUnits;
+            sugAmount += partialUnits * sc.currentNav;
+            sugGain += remHeadroom;
+            remHeadroom = 0;
+          }
+        }
+      }
+      return {
+        schemeName: sc.schemeName,
+        eligibleUnits: sc.eligibleUnits,
+        eligibleValue: sc.eligibleValue,
+        unrealizedLTCG: sc.unrealizedLTCG,
+        suggestedUnits: sugUnits,
+        suggestedAmount: sugAmount,
+        suggestedGain: sugGain
+      };
+    });
+
     return {
       personName,
       fyStartYear,
@@ -381,6 +459,15 @@
       totalLTCG,
       fnoPnL,
       taxableLTCG,
+      ltcgHarvest: {
+        exemptionLimit: LTCG_EXEMPTION_LIMIT,
+        realizedLTCG: realizedLTCGTotal,
+        mfLTCG: auto.mfEquityLTCG,
+        stockLTCG,
+        headroomLeft: ltcgHeadroom,
+        totalEligibleUnrealizedLTCG,
+        suggestions: harvestSuggestions
+      },
       normalTax,
       stcgTax,
       ltcgTax,

@@ -3071,6 +3071,78 @@
             </div>
           </div>
 
+          <!-- LTCG ₹1.25L Tax-Free Harvesting Tracker (Sec 112A) -->
+          ${(() => {
+            const h = res.ltcgHarvest || {};
+            const limit = h.exemptionLimit || 125000;
+            const realized = h.realizedLTCG || 0;
+            const headroom = h.headroomLeft || 0;
+            const unreal = h.totalEligibleUnrealizedLTCG || 0;
+            const sugs = (h.suggestions || []).filter(s => s.unrealizedLTCG > 0 || s.suggestedAmount > 0);
+            const usedPct = Math.min(100, Math.max(0, Math.round((Math.max(0, realized) / limit) * 100)));
+            return `
+            <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:16px">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px">
+                <div>
+                  <span style="font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.04em">LTCG ₹1.25L Exemption &amp; Tax-Free Harvest Tracker (Sec 112A)</span>
+                  <div style="font-size:11px; color:var(--text3); margin-top:2px">Realized LTCG up to ₹1,25,000/FY is 0% tax. Above ₹1.25L is taxed at 12.5%.</div>
+                </div>
+                <span class="pill" style="font-size:11px; padding:3px 10px; ${headroom > 0 ? 'background:rgba(16,185,129,0.15); color:#10b981' : 'background:rgba(245,158,11,0.15); color:#f59e0b'}">
+                  ${headroom > 0 ? `${fmt(headroom)} Tax-Free Headroom Left` : `Exemption Used · Taxable LTCG: ${fmt(res.taxableLTCG)}`}
+                </span>
+              </div>
+
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-bottom:10px">
+                <div style="border:1px solid var(--border); border-radius:8px; padding:10px">
+                  <div style="font-size:11px; color:var(--text3)">Sec 112A Limit</div>
+                  <div style="font-size:15px; font-weight:700">${fmt(limit)}</div>
+                </div>
+                <div style="border:1px solid var(--border); border-radius:8px; padding:10px">
+                  <div style="font-size:11px; color:var(--text3)">Realized LTCG So Far</div>
+                  <div style="font-size:15px; font-weight:700">${fmt(realized)}</div>
+                  <div style="font-size:11px; color:var(--text3)">MF: ${fmt(h.mfLTCG || 0)} · Stocks: ${fmt(h.stockLTCG || 0)}</div>
+                </div>
+                <div style="border:1px solid var(--border); border-radius:8px; padding:10px">
+                  <div style="font-size:11px; color:var(--text3)">Can Still Redeem Tax-Free</div>
+                  <div style="font-size:15px; font-weight:700; color:${headroom > 0 ? '#10b981' : 'var(--text2)'}">${fmt(headroom)}</div>
+                  <div style="font-size:11px; color:var(--text3)">${usedPct}% of ₹1.25L limit used</div>
+                </div>
+                <div style="border:1px solid var(--border); border-radius:8px; padding:10px">
+                  <div style="font-size:11px; color:var(--text3)">Eligible MF Unrealized LTCG (&gt;1 yr)</div>
+                  <div style="font-size:15px; font-weight:700">${fmt(unreal)}</div>
+                </div>
+              </div>
+
+              ${sugs.length > 0 ? `
+              <div class="table-wrap" style="max-height:220px; overflow-y:auto; border:1px solid var(--border); border-radius:8px">
+                <table class="txn-table" style="font-size:12px">
+                  <thead>
+                    <tr>
+                      <th>Eligible Equity MF (&gt;1 yr held)</th>
+                      <th style="text-align:right">Eligible Units</th>
+                      <th style="text-align:right">Unrealized LTCG</th>
+                      <th style="text-align:right">Tax-Free Redeem (Units)</th>
+                      <th style="text-align:right">Tax-Free Redeem (₹)</th>
+                      <th style="text-align:right">LTCG Harvested</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${sugs.map(s => `
+                      <tr>
+                        <td><strong>${s.schemeName}</strong></td>
+                        <td style="text-align:right">${fmtUnits(s.eligibleUnits)}</td>
+                        <td style="text-align:right" class="${s.unrealizedLTCG >= 0 ? 'positive' : 'negative'}">${fmt(s.unrealizedLTCG)}</td>
+                        <td style="text-align:right"><strong>${s.suggestedUnits > 0 ? fmtUnits(s.suggestedUnits) : '—'}</strong></td>
+                        <td style="text-align:right"><strong>${s.suggestedAmount > 0 ? fmt(s.suggestedAmount) : '—'}</strong></td>
+                        <td style="text-align:right" class="positive"><strong>${s.suggestedGain > 0 ? fmt(s.suggestedGain) : '—'}</strong></td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>` : `<div style="font-size:12px; color:var(--text3)">No equity MF lots held &gt;1 year with positive unrealized LTCG found for ${name}.</div>`}
+            </div>`;
+          })()}
+
           <!-- Always-Visible Inputs & Auto-Pulled Portfolio Data -->
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px">
             <div style="display:flex; flex-direction:column; gap:12px">
