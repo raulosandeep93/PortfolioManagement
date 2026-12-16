@@ -51,6 +51,7 @@
         nsc: state.nsc,
         epf: state.epf,
         debts: state.debts,
+        standaloneProperty: state.standaloneProperty,
         liveNavMap: state.liveNavMap,
         goalsMetadata: state.goalsMetadata,
         goals: state.goals,
@@ -136,6 +137,9 @@
       state.nsc = load('nsc', 'folio_nsc', []);
       state.epf = load('epf', 'folio_epf', []);
       state.debts = load('debts', 'folio_debts', []);
+      state.standaloneProperty = (parsed.standaloneProperty && typeof parsed.standaloneProperty === 'object')
+        ? parsed.standaloneProperty
+        : { id: 'standalone', propertyCosts: {}, payments: [] };
       state.taxProfiles = (parsed.taxProfiles && typeof parsed.taxProfiles === 'object') ? parsed.taxProfiles : {};
       state.selectedTaxFY = parsed.selectedTaxFY || null;
 
@@ -628,6 +632,9 @@
       } else if (screen === 'stocks-in') {
         const stocksInput = document.getElementById('zerodha-file-input');
         if (stocksInput) stocksInput.click();
+      } else if (screen === 'tax') {
+        const taxInput = document.getElementById('tax-universal-file-input');
+        if (taxInput) taxInput.click();
       } else {
         // Fallback or default to MF
         const mfInput = document.getElementById('file-input');
@@ -1256,8 +1263,15 @@
     const propSection = document.getElementById('debt-property-section');
     if (propSection) {
         const getActivePropLoan = () => {
-            const selId = state.selectedDebtSimId || document.getElementById('debt-prop-select')?.value;
-            return (state.debts || []).find(d => String(d.id) === String(selId)) || (state.debts || [])[0];
+            const debts = state.debts || [];
+            if (debts.length > 0) {
+                const selId = state.selectedDebtSimId || document.getElementById('debt-prop-select')?.value;
+                return debts.find(d => String(d.id) === String(selId)) || debts[0];
+            }
+            if (!state.standaloneProperty) {
+                state.standaloneProperty = { id: 'standalone', propertyCosts: {}, payments: [] };
+            }
+            return state.standaloneProperty;
         };
 
         propSection.addEventListener('change', (e) => {
@@ -1326,7 +1340,9 @@
                 if (!delBtn) return;
                 const loanId = delBtn.getAttribute('data-loan-id');
                 const payId = delBtn.getAttribute('data-pay-id');
-                const loan = (state.debts || []).find(d => String(d.id) === String(loanId));
+                const loan = (loanId === 'standalone')
+                    ? state.standaloneProperty
+                    : (state.debts || []).find(d => String(d.id) === String(loanId));
                 if (!loan || !Array.isArray(loan.payments)) return;
                 loan.payments = loan.payments.filter(p => String(p.id) !== String(payId));
                 state.isDirtySinceExport = true;
@@ -1354,6 +1370,136 @@
         if (!state.taxProfiles[fy][person]) state.taxProfiles[fy][person] = {};
         return state.taxProfiles[fy][person];
     };
+
+    const taxPersonsContainerEl = document.getElementById('tax-persons-container');
+    if (taxPersonsContainerEl) {
+        taxPersonsContainerEl.addEventListener('toggle', (e) => {
+            if (e.target && e.target.classList && e.target.classList.contains('tax-inputs-drawer')) {
+                const person = e.target.getAttribute('data-person');
+                if (person) {
+                    if (!state.taxDrawerOpen) state.taxDrawerOpen = {};
+                    state.taxDrawerOpen[person] = e.target.open;
+                }
+            }
+        }, true);
+    }
+
+    const taxUniversalInput = document.getElementById('tax-universal-file-input');
+    if (taxUniversalInput) {
+        taxUniversalInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files || []);
+            e.target.value = '';
+            if (files.length === 0 || !global.TaxParsers) return;
+
+            const allNames = UI.getAllPersonNames ? UI.getAllPersonNames(state) : [];
+            const targetPerson = state.activePerson || allNames[0] || '';
+            if (!targetPerson) {
+                UI.toast('warning', 'No Person Selected', 'Tag a holder name on any uploaded statement first, or select a person tab.');
+                return;
+            }
+
+            const prof = getPersonTaxProfile(targetPerson);
+            const fyMonths = global.AdvanceTax?.FY_MONTHS || ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+            let loadedCount = 0;
+
+            UI.showLoading('Processing Tax Docs…', `0 / ${files.length}`, 10);
+            for (let i = 0; i < files.length; i++) {
+                const file = files[i];
+                const fname = file.name.toLowerCase();
+                UI.setLoading('Processing Tax Docs…', file.name, Math.round(((i + 1) / files.length) * 90));
+
+                try {
+                    if (fname.endsWith('.pdf')) {
+                        const looksLikeForecast = fname.includes('forecast') || fname.includes('tax_projection') || fname.includes('form16');
+                        if (looksLikeForecast) {
+                            const parsed = await parsePDFWithRetry(global.TaxParsers.parseTaxForecastFile, file);
+                            if (parsed) {
+                                prof.salarySource = 'forecast';
+                                prof.forecastFilename = parsed.filename;
+                                if (parsed.salaryIncome > 0) prof.salaryIncome = parsed.salaryIncome;
+                                if (parsed.tdsDeducted > 0) prof.tdsDeducted = parsed.tdsDeducted;
+                                if (parsed.deductionNPS > 0) prof.deductionNPS = parsed.deductionNPS;
+                                if (parsed.deduction80C > 0) prof.deduction80C = parsed.deduction80C;
+                                if (parsed.deduction80D > 0) prof.deduction80D = parsed.deduction80D;
+                                loadedCount++;
+                            }
+                        } else {
+                            const slip = await parsePDFWithRetry(global.TaxParsers.parseSalarySlipPDF, file);
+                            if (slip && (slip.gross > 0 || slip.tds > 0)) {
+                                prof.salarySource = 'slips';
+                                if (!prof.monthlySlips) prof.monthlySlips = {};
+                                const mKey = slip.monthKey || fyMonths.find(m => !prof.monthlySlips[m] || (!prof.monthlySlips[m].gross && !prof.monthlySlips[m].tds)) || fyMonths[0];
+                                prof.monthlySlips[mKey] = { gross: slip.gross, tds: slip.tds };
+                                if (slip.nps > 0) prof.deductionNPS = (parseFloat(prof.deductionNPS) || 0) + slip.nps;
+                                loadedCount++;
+                            } else {
+                                const parsed = await parsePDFWithRetry(global.TaxParsers.parseTaxForecastFile, file);
+                                if (parsed && (parsed.salaryIncome > 0 || parsed.tdsDeducted > 0)) {
+                                    prof.salarySource = 'forecast';
+                                    prof.forecastFilename = parsed.filename;
+                                    if (parsed.salaryIncome > 0) prof.salaryIncome = parsed.salaryIncome;
+                                    if (parsed.tdsDeducted > 0) prof.tdsDeducted = parsed.tdsDeducted;
+                                    if (parsed.deductionNPS > 0) prof.deductionNPS = parsed.deductionNPS;
+                                    if (parsed.deduction80C > 0) prof.deduction80C = parsed.deduction80C;
+                                    if (parsed.deduction80D > 0) prof.deduction80D = parsed.deduction80D;
+                                    loadedCount++;
+                                }
+                            }
+                        }
+                    } else if (fname.endsWith('.xlsx') || fname.endsWith('.xls') || fname.endsWith('.csv')) {
+                        if (fname.includes('dhan') || fname.includes('fno')) {
+                            const parsed = await global.TaxParsers.parseDhanPnL(file);
+                            prof.fnoPnL = parsed.fnoPnL;
+                            if (parsed.stockSTCG !== 0) prof.stockSTCG = parsed.stockSTCG;
+                            if (parsed.stockLTCG !== 0) prof.stockLTCG = parsed.stockLTCG;
+                            if (parsed.stockDividends > 0) prof.stockDividends = parsed.stockDividends;
+                            prof.dhanPnlFilename = parsed.filename;
+                            loadedCount++;
+                        } else if (fname.includes('forecast')) {
+                            const parsed = await global.TaxParsers.parseTaxForecastFile(file);
+                            prof.salarySource = 'forecast';
+                            prof.forecastFilename = parsed.filename;
+                            if (parsed.salaryIncome > 0) prof.salaryIncome = parsed.salaryIncome;
+                            if (parsed.tdsDeducted > 0) prof.tdsDeducted = parsed.tdsDeducted;
+                            if (parsed.deductionNPS > 0) prof.deductionNPS = parsed.deductionNPS;
+                            if (parsed.deduction80C > 0) prof.deduction80C = parsed.deduction80C;
+                            if (parsed.deduction80D > 0) prof.deduction80D = parsed.deduction80D;
+                            loadedCount++;
+                        } else {
+                            const z = await global.TaxParsers.parseZerodhaTaxPnL(file);
+                            if (z.stockSTCG !== 0 || z.stockLTCG !== 0 || z.stockDividends > 0) {
+                                prof.stockSTCG = z.stockSTCG;
+                                prof.stockLTCG = z.stockLTCG;
+                                if (z.stockDividends > 0) prof.stockDividends = z.stockDividends;
+                                prof.taxPnlFilename = z.filename;
+                                loadedCount++;
+                            } else {
+                                const d = await global.TaxParsers.parseDhanPnL(file);
+                                prof.fnoPnL = d.fnoPnL;
+                                if (d.stockSTCG !== 0) prof.stockSTCG = d.stockSTCG;
+                                if (d.stockLTCG !== 0) prof.stockLTCG = d.stockLTCG;
+                                if (d.stockDividends > 0) prof.stockDividends = d.stockDividends;
+                                prof.dhanPnlFilename = d.filename;
+                                loadedCount++;
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.error('Universal tax upload error:', file.name, err);
+                    UI.toast('error', 'Parse Error', `Could not read ${file.name}.`);
+                }
+            }
+
+            UI.hideLoading();
+            if (loadedCount > 0) {
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.updateBackupReminder(true);
+                UI.renderTaxDashboard(state, state.activePerson || '');
+                UI.toast('success', 'Tax Docs Loaded', `Processed ${loadedCount} file(s) for ${targetPerson}.`);
+            }
+        });
+    }
 
     const parsePDFWithRetry = async (fn, file) => {
         let password = '';

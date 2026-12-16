@@ -1135,7 +1135,7 @@
       </div>
 
       <!-- Property Cost Breakdown & Payments Tracker -->
-      <div class="table-section" id="debt-property-section" style="display:none">
+      <div class="table-section" id="debt-property-section">
         <div class="table-header-row" style="flex-wrap:wrap; gap:12px">
           <div>
             <h3 class="table-heading" style="margin-bottom:4px">Property Cost &amp; Payment Tracker</h3>
@@ -1396,6 +1396,7 @@
           <p style="font-size:13px;color:var(--text3);margin:4px 0 0">Per-person income tax &amp; quarterly Advance Tax (Sec 208 / 211). Auto-pulls MF realized gains, dividends, and Bank/FD/RD/NSC interest.</p>
         </div>
         <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+          <input type="file" id="tax-universal-file-input" accept=".pdf,.xlsx,.xls,.csv" multiple style="display:none" />
           <label for="tax-fy-select" style="font-size:12px; color:var(--text3)">Financial Year:</label>
           <select id="tax-fy-select" class="filter-select"></select>
         </div>
