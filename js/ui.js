@@ -1628,17 +1628,13 @@
 
     if (allGoalNames.length === 0) return false;
 
-    const grid = document.createElement('div');
-    grid.className = 'ov-goals-grid';
-
-    allGoalNames.forEach(name => {
-      const meta = goalsMeta[name] || { targetAmount: 0, yearsToGoal: 10, expectedReturn: 12, inflation: 7 };
+    const computeGoalStats = (name) => {
+      const meta = getGoalsMeta()[name] || { targetAmount: 0, yearsToGoal: 10, expectedReturn: 12, inflation: 7 };
       const current = goalValues[name] || 0;
       const target = meta.targetAmount || 0;
       const years = meta.yearsToGoal || 10;
       const expectedReturn = meta.expectedReturn || 12;
       const inflation = (meta.inflation != null ? meta.inflation : 7);
-
       const currentSIP = goalSIPs[name] || 0;
 
       const adjTarget = Analytics.computeFutureValue(target, inflation / 100, years);
@@ -1649,66 +1645,151 @@
       const sipFullyCovered = currentSIP > 0 && currentSIP >= totalSIPNeeded;
       const progressPct = adjTarget > 0 ? Math.min(100, (current / adjTarget) * 100) : 0;
 
-      let statusLabel;
-      if (isAhead || sipFullyCovered) {
-        statusLabel = '<span class="status-badge ahead">✅ On Track</span>';
-      } else if (totalSIPNeeded > 0) {
-        statusLabel = `<span class="status-badge lagging">SIP Needed: ${fmt(totalSIPNeeded)}/mo</span>`;
-      } else {
-        statusLabel = '<span class="status-badge ahead">✅ On Track</span>';
-      }
+      return {
+        current, target, years, expectedReturn, inflation, currentSIP,
+        adjTarget, totalSIPNeeded, additionalSIPNeeded, isAhead, sipFullyCovered, progressPct
+      };
+    };
 
-      let sipBlock = '';
-      if (currentSIP > 0) {
-        if (sipFullyCovered || isAhead) {
-          sipBlock = `
-            <div class="og-sip-block og-sip-ok">
-              <div class="og-sip-row"><span class="og-label">Current MF SIP</span><span class="og-sip-val positive">${fmt(currentSIP)}<small>/mo</small></span></div>
-              <div class="og-sip-suggestion ok">✅ Your current SIP is sufficient for this goal.</div>
-            </div>`;
+    const summaryBar = document.createElement('div');
+    summaryBar.className = 'summary-row';
+    summaryBar.style.marginBottom = '16px';
+    summaryBar.innerHTML = `
+      <div class="summary-card"><div class="sc-label">Total Allocated</div><div class="sc-value" id="goals-sum-allocated">₹0</div><div class="sc-sub" id="goals-sum-count">${allGoalNames.length} Goals</div></div>
+      <div class="summary-card"><div class="sc-label">Inflation-Adj. Target</div><div class="sc-value" id="goals-sum-target">₹0</div><div class="sc-sub">Combined future target</div></div>
+      <div class="summary-card"><div class="sc-label">Active MF SIPs</div><div class="sc-value" id="goals-sum-cursip">₹0</div><div class="sc-sub">Linked monthly SIP</div></div>
+      <div class="summary-card gain"><div class="sc-label">Additional SIP Needed</div><div class="sc-value" id="goals-sum-addsip">₹0</div><div class="sc-sub">To stay on track</div></div>
+    `;
+    containerEl.appendChild(summaryBar);
+
+    const tableSection = document.createElement('div');
+    tableSection.className = 'table-section';
+    tableSection.innerHTML = `
+      <div class="table-wrap">
+        <table class="txn-table goals-table">
+          <thead>
+            <tr>
+              <th style="min-width:170px">Goal</th>
+              <th style="text-align:right">Allocated</th>
+              <th style="text-align:right">Target (Today)</th>
+              <th style="text-align:right">Yrs</th>
+              <th style="text-align:right">Exp %</th>
+              <th style="text-align:right">Inf %</th>
+              <th style="text-align:right">Adj. Target</th>
+              <th style="text-align:right">Current SIP</th>
+              <th style="text-align:right">SIP Needed / Gap</th>
+              <th style="text-align:center">Status</th>
+              <th style="text-align:right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="goals-table-tbody"></tbody>
+          <tfoot>
+            <tr style="border-top:2px solid var(--border); font-weight:700">
+              <td>Total (${allGoalNames.length})</td>
+              <td style="text-align:right" id="goals-foot-allocated">₹0</td>
+              <td style="text-align:right" id="goals-foot-today">₹0</td>
+              <td colspan="3"></td>
+              <td style="text-align:right" id="goals-foot-adj">₹0</td>
+              <td style="text-align:right" id="goals-foot-cursip">₹0</td>
+              <td style="text-align:right" id="goals-foot-gap">₹0</td>
+              <td colspan="2"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    `;
+    containerEl.appendChild(tableSection);
+
+    const tbody = tableSection.querySelector('#goals-table-tbody');
+
+    const renderRowExtras = (tr, st) => {
+      const pctEl = tr.querySelector('.goal-row-pct');
+      if (pctEl) pctEl.textContent = st.progressPct.toFixed(1) + '%';
+      const barEl = tr.querySelector('.og-bar-fill');
+      if (barEl) barEl.style.width = st.progressPct + '%';
+
+      const adjEl = tr.querySelector('.goal-row-adj');
+      if (adjEl) adjEl.textContent = fmt(st.adjTarget);
+
+      const sipGapEl = tr.querySelector('.goal-row-sipgap');
+      if (sipGapEl) {
+        if (st.isAhead || st.sipFullyCovered || st.totalSIPNeeded <= 0) {
+          sipGapEl.innerHTML = `<span class="positive" style="font-size:12px">Sufficient</span>`;
+        } else if (st.currentSIP > 0) {
+          sipGapEl.innerHTML = `<div><strong>${fmt(st.totalSIPNeeded)}</strong>/mo</div><div class="negative" style="font-size:11px">+${fmt(st.additionalSIPNeeded)}/mo gap</div>`;
         } else {
-          sipBlock = `
-            <div class="og-sip-block og-sip-gap">
-              <div class="og-sip-row"><span class="og-label">Current MF SIP</span><span class="og-sip-val">${fmt(currentSIP)}<small>/mo</small></span></div>
-              <div class="og-sip-row"><span class="og-label">Total SIP Needed</span><span class="og-sip-val">${fmt(totalSIPNeeded)}<small>/mo</small></span></div>
-              <div class="og-sip-suggestion gap">⚡ Increase SIP by <strong>${fmt(additionalSIPNeeded)}/mo</strong> to stay on track.</div>
-            </div>`;
+          sipGapEl.innerHTML = `<div><strong>${fmt(st.totalSIPNeeded)}</strong>/mo</div><div style="font-size:11px; color:var(--text3)">Start SIP</div>`;
         }
-      } else if (totalSIPNeeded > 0 && !isAhead) {
-        sipBlock = `
-          <div class="og-sip-block og-sip-gap">
-            <div class="og-sip-suggestion gap">⚡ Start a SIP of <strong>${fmt(totalSIPNeeded)}/mo</strong> to reach this goal.</div>
-          </div>`;
       }
 
-      const card = document.createElement('div');
-      card.className = 'ov-goal-card';
-      card.innerHTML = `
-        <div class="og-card-header">
-          <div class="og-goal-info">
-            <h4 class="og-name">${name}</h4>
-            <div class="og-target-wrap"><span class="og-label">Inflation-Adj. Target</span><span class="og-adj-target">${fmt(adjTarget)}</span></div>
+      const statusEl = tr.querySelector('.goal-row-status');
+      if (statusEl) {
+        statusEl.innerHTML = (st.isAhead || st.sipFullyCovered || st.totalSIPNeeded <= 0)
+          ? '<span class="status-badge ahead">✅ On Track</span>'
+          : '<span class="status-badge lagging">⚡ Lagging</span>';
+      }
+    };
+
+    const refreshSummaryTotals = () => {
+      let sumAlloc = 0, sumToday = 0, sumAdj = 0, sumCurSIP = 0, sumAddSIP = 0;
+      allGoalNames.forEach(n => {
+        const st = computeGoalStats(n);
+        sumAlloc += st.current;
+        sumToday += st.target;
+        sumAdj += st.adjTarget;
+        sumCurSIP += st.currentSIP;
+        if (!st.isAhead && !st.sipFullyCovered) sumAddSIP += st.additionalSIPNeeded;
+      });
+      const setT = (id, v) => { const el = containerEl.querySelector('#' + id); if (el) el.textContent = v; };
+      setT('goals-sum-allocated', fmt(sumAlloc));
+      setT('goals-sum-target', fmt(sumAdj));
+      setT('goals-sum-cursip', fmt(sumCurSIP) + '/mo');
+      setT('goals-sum-addsip', fmt(sumAddSIP) + '/mo');
+      setT('goals-foot-allocated', fmt(sumAlloc));
+      setT('goals-foot-today', fmt(sumToday));
+      setT('goals-foot-adj', fmt(sumAdj));
+      setT('goals-foot-cursip', fmt(sumCurSIP) + '/mo');
+      setT('goals-foot-gap', sumAddSIP > 0 ? `+${fmt(sumAddSIP)}/mo` : '—');
+    };
+
+    allGoalNames.forEach(name => {
+      const st = computeGoalStats(name);
+      const escName = name.replace(/"/g, '&quot;');
+      const tr = document.createElement('tr');
+      tr.dataset.goal = name;
+      tr.innerHTML = `
+        <td>
+          <div style="font-weight:600; color:var(--text1); margin-bottom:4px">${name}</div>
+          <div style="display:flex; align-items:center; gap:6px">
+            <div class="og-bar-bg" style="flex:1; height:5px"><div class="og-bar-fill" style="width:${st.progressPct}%"></div></div>
+            <span class="goal-row-pct" style="font-size:11px; color:var(--text3); min-width:36px; text-align:right">${st.progressPct.toFixed(1)}%</span>
           </div>
-          <div class="og-header-actions">
-            <div class="og-status-wrap">${statusLabel}</div>
-            <button class="btn-delete-goal" title="Delete Goal" aria-label="Delete Goal">🗑️</button>
-          </div>
-        </div>
-        <div class="og-progress-section">
-          <div class="og-progress-labels"><span>Progress to Goal</span><span class="og-progress-pct">${progressPct.toFixed(1)}%</span></div>
-          <div class="og-bar-bg"><div class="og-bar-fill" style="width:${progressPct}%"></div></div>
-        </div>
-        <div class="og-details-grid">
-          <div class="og-detail"><span class="og-label">Allocated Savings</span><span class="og-val">${fmt(current)}</span></div>
-          <div class="og-detail"><span class="og-label">Target Amount (Today)</span><div class="og-input-wrap">₹<input type="text" class="goal-meta-input" data-goal="${name}" data-field="targetAmount" value="${target}" /></div></div>
-          <div class="og-detail"><span class="og-label">Years to Goal</span><div class="og-input-wrap"><input type="text" class="goal-meta-input semibold" data-goal="${name}" data-field="yearsToGoal" value="${years}" /> yr</div></div>
-          <div class="og-detail"><span class="og-label">Expected Return</span><div class="og-input-wrap"><input type="text" class="goal-meta-input semibold" data-goal="${name}" data-field="expectedReturn" value="${expectedReturn}" /> %</div></div>
-          <div class="og-detail"><span class="og-label">Inflation Rate</span><div class="og-input-wrap"><input type="text" class="goal-meta-input semibold" data-goal="${name}" data-field="inflation" value="${inflation}" /> %</div></div>
-        </div>
-        <div class="og-sip-container">${sipBlock}</div>
+        </td>
+        <td style="text-align:right"><strong>${fmt(st.current)}</strong></td>
+        <td style="text-align:right">
+          <input type="text" class="form-input goal-meta-input" data-goal="${escName}" data-field="targetAmount" value="${st.target}" style="width:105px; text-align:right; padding:3px 6px; font-size:12px" />
+        </td>
+        <td style="text-align:right">
+          <input type="text" class="form-input goal-meta-input" data-goal="${escName}" data-field="yearsToGoal" value="${st.years}" style="width:48px; text-align:right; padding:3px 6px; font-size:12px" />
+        </td>
+        <td style="text-align:right">
+          <input type="text" class="form-input goal-meta-input" data-goal="${escName}" data-field="expectedReturn" value="${st.expectedReturn}" style="width:52px; text-align:right; padding:3px 6px; font-size:12px" />
+        </td>
+        <td style="text-align:right">
+          <input type="text" class="form-input goal-meta-input" data-goal="${escName}" data-field="inflation" value="${st.inflation}" style="width:48px; text-align:right; padding:3px 6px; font-size:12px" />
+        </td>
+        <td style="text-align:right"><strong class="goal-row-adj">${fmt(st.adjTarget)}</strong></td>
+        <td style="text-align:right">${st.currentSIP > 0 ? `<span class="positive">${fmt(st.currentSIP)}/mo</span>` : '—'}</td>
+        <td style="text-align:right" class="goal-row-sipgap"></td>
+        <td style="text-align:center" class="goal-row-status"></td>
+        <td style="text-align:right">
+          <button class="btn-icon btn-delete-goal" title="Delete Goal" aria-label="Delete Goal" style="background:none; border:none; cursor:pointer; opacity:0.6">🗑️</button>
+        </td>
       `;
 
-      const deleteBtn = card.querySelector('.btn-delete-goal');
+      renderRowExtras(tr, st);
+
+      const deleteBtn = tr.querySelector('.btn-delete-goal');
       if (deleteBtn) {
         deleteBtn.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1716,73 +1797,10 @@
         });
       }
 
-      grid.appendChild(card);
+      tbody.appendChild(tr);
     });
-    containerEl.appendChild(grid);
 
-    function updateCardCalculations(cardEl, goalName) {
-      const meta = getGoalsMeta()[goalName] || { targetAmount: 0, yearsToGoal: 10, expectedReturn: 12, inflation: 7 };
-      const cur = goalValues[goalName] || 0;
-      const tgt = meta.targetAmount || 0;
-      const yrs = meta.yearsToGoal || 10;
-      const exp = meta.expectedReturn || 12;
-      const inf = (meta.inflation != null ? meta.inflation : 7);
-      const curSIP = goalSIPs[goalName] || 0;
-
-      const adjTgt = Analytics.computeFutureValue(tgt, inf / 100, yrs);
-      const totSIP = Analytics.computeMonthlySIP(adjTgt, cur, exp / 100, yrs);
-      const addSIP = Math.max(0, totSIP - curSIP);
-      const fvCur = Analytics.computeFutureValue(cur, exp / 100, yrs);
-      const ahead = (fvCur >= adjTgt);
-      const sipCovered = curSIP > 0 && curSIP >= totSIP;
-      const pct = adjTgt > 0 ? Math.min(100, (cur / adjTgt) * 100) : 0;
-
-      let statusHtml;
-      if (ahead || sipCovered) {
-        statusHtml = '<span class="status-badge ahead">✅ On Track</span>';
-      } else if (totSIP > 0) {
-        statusHtml = `<span class="status-badge lagging">SIP Needed: ${fmt(totSIP)}/mo</span>`;
-      } else {
-        statusHtml = '<span class="status-badge ahead">✅ On Track</span>';
-      }
-
-      const adjEl = cardEl.querySelector('.og-adj-target');
-      if (adjEl) adjEl.textContent = fmt(adjTgt);
-
-      const statusEl = cardEl.querySelector('.og-status-wrap');
-      if (statusEl) statusEl.innerHTML = statusHtml;
-
-      const pctEl = cardEl.querySelector('.og-progress-pct');
-      if (pctEl) pctEl.textContent = pct.toFixed(1) + '%';
-
-      const barEl = cardEl.querySelector('.og-bar-fill');
-      if (barEl) barEl.style.width = pct + '%';
-
-      let newSipHtml = '';
-      if (curSIP > 0) {
-        if (sipCovered || ahead) {
-          newSipHtml = `
-            <div class="og-sip-block og-sip-ok">
-              <div class="og-sip-row"><span class="og-label">Current MF SIP</span><span class="og-sip-val positive">${fmt(curSIP)}<small>/mo</small></span></div>
-              <div class="og-sip-suggestion ok">✅ Your current SIP is sufficient for this goal.</div>
-            </div>`;
-        } else {
-          newSipHtml = `
-            <div class="og-sip-block og-sip-gap">
-              <div class="og-sip-row"><span class="og-label">Current MF SIP</span><span class="og-sip-val">${fmt(curSIP)}<small>/mo</small></span></div>
-              <div class="og-sip-row"><span class="og-label">Total SIP Needed</span><span class="og-sip-val">${fmt(totSIP)}<small>/mo</small></span></div>
-              <div class="og-sip-suggestion gap">⚡ Increase SIP by <strong>${fmt(addSIP)}/mo</strong> to stay on track.</div>
-            </div>`;
-        }
-      } else if (totSIP > 0 && !ahead) {
-        newSipHtml = `
-          <div class="og-sip-block og-sip-gap">
-            <div class="og-sip-suggestion gap">⚡ Start a SIP of <strong>${fmt(totSIP)}/mo</strong> to reach this goal.</div>
-          </div>`;
-      }
-      const sipContainer = cardEl.querySelector('.og-sip-container');
-      if (sipContainer) sipContainer.innerHTML = newSipHtml;
-    }
+    refreshSummaryTotals();
 
     containerEl.querySelectorAll('.goal-meta-input').forEach(input => {
       const handleInput = (e) => {
@@ -1793,8 +1811,9 @@
         const existing = meta[goal] || { targetAmount: 0, yearsToGoal: 10, expectedReturn: 12, inflation: 7 };
         existing[field] = val;
         saveGoalMeta(goal, existing);
-        const cardEl = e.target.closest('.ov-goal-card');
-        if (cardEl) updateCardCalculations(cardEl, goal);
+        const tr = e.target.closest('tr');
+        if (tr) renderRowExtras(tr, computeGoalStats(goal));
+        refreshSummaryTotals();
       };
 
       input.addEventListener('input', handleInput);

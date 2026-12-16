@@ -58,7 +58,8 @@
         taxProfiles: state.taxProfiles,
         selectedTaxFY: state.selectedTaxFY,
       };
-      localStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(data));
+      const stripRaw = (k, v) => (k === '_rawLines' || k === '_rawRows') ? undefined : v;
+      localStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(data, stripRaw));
       localStorage.setItem('folio_savings', JSON.stringify(state.savings));
       localStorage.setItem('folio_foreign', JSON.stringify(state.foreignEquities));
       localStorage.setItem('folio_nsc', JSON.stringify(state.nsc));
