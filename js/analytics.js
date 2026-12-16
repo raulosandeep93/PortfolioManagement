@@ -352,8 +352,113 @@
     return pv * Math.pow(1 + rate, periods);
   }
 
+  /* ── Loan Amortization & Prepayment Simulator ────────────────── */
+  function simulateLoanSchedule(principal, annualRatePct, tenureMonths, fixedEmi, extraEmisPerYear, annualHikePct, manualMap) {
+    const r = (Math.max(0, annualRatePct) / 100) / 12;
+    const n = Math.max(1, tenureMonths || 240);
+    let baseEmi = fixedEmi || 0;
+    if (baseEmi <= 0 && principal > 0) {
+      if (r > 0) {
+        const pow = Math.pow(1 + r, n);
+        baseEmi = (principal * r * pow) / (pow - 1);
+      } else {
+        baseEmi = principal / n;
+      }
+    }
+
+    let bal = Math.max(0, principal);
+    let curEmi = baseEmi;
+    let totalInterest = 0;
+    let totalPrincipal = 0;
+    const rows = [];
+    const MAX_MONTHS = Math.max(n + 120, 600);
+
+    for (let m = 1; m <= MAX_MONTHS && bal > 0.5; m++) {
+      if (m > 1 && (m - 1) % 12 === 0 && annualHikePct > 0) {
+        curEmi = curEmi * (1 + annualHikePct / 100);
+      }
+
+      const interest = bal * r;
+      const scheduledEmi = Math.min(curEmi, bal + interest);
+      const towardsPrincipal = Math.max(0, scheduledEmi - interest);
+      let afterEmi = Math.max(0, bal - towardsPrincipal);
+
+      const autoPrepay = (extraEmisPerYear > 0 && m % 12 === 0 && afterEmi > 0)
+        ? Math.min(afterEmi, baseEmi * extraEmisPerYear)
+        : 0;
+      afterEmi = Math.max(0, afterEmi - autoPrepay);
+
+      const manualReq = Math.max(0, parseFloat(manualMap?.[m]) || 0);
+      const manualPrepay = Math.min(afterEmi, manualReq);
+      const closingBal = Math.max(0, afterEmi - manualPrepay);
+
+      totalInterest += interest;
+      totalPrincipal += towardsPrincipal + autoPrepay + manualPrepay;
+
+      rows.push({
+        month: m,
+        emi: scheduledEmi,
+        towardsPrincipal,
+        towardsInterest: interest,
+        autoPrepay,
+        manualPrepay: manualReq,
+        closingBalance: closingBal
+      });
+
+      bal = closingBal;
+    }
+
+    return {
+      baseEmi,
+      rows,
+      totalPrincipal,
+      totalInterest,
+      totalPaid: totalPrincipal + totalInterest,
+      monthsPaid: rows.length
+    };
+  }
+
+  function computeLoanAmortization(loan) {
+    const principal = parseFloat(loan?.outstanding) || 0;
+    const rate = parseFloat(loan?.rate) || 0;
+    let months = parseInt(loan?.remainingMonths, 10) || 0;
+    const emi = parseFloat(loan?.emi) || 0;
+
+    if (months <= 0 && principal > 0 && emi > 0) {
+      const r = (rate / 100) / 12;
+      if (r > 0 && emi > principal * r) {
+        months = Math.ceil(Math.log(emi / (emi - principal * r)) / Math.log(1 + r));
+      } else {
+        months = Math.ceil(principal / emi);
+      }
+    }
+    if (months <= 0) months = 240;
+
+    const baseline = simulateLoanSchedule(principal, rate, months, emi, 0, 0, {});
+    const withPrepay = simulateLoanSchedule(
+      principal,
+      rate,
+      months,
+      emi,
+      parseFloat(loan?.extraEmisPerYear) || 0,
+      parseFloat(loan?.annualEmiHikePct) || 0,
+      loan?.manualPrepayments || {}
+    );
+
+    const interestSaved = Math.max(0, baseline.totalInterest - withPrepay.totalInterest);
+    return {
+      principal,
+      rate,
+      tenureMonths: months,
+      baseline,
+      withPrepay,
+      interestSaved,
+      monthsSaved: Math.max(0, baseline.monthsPaid - withPrepay.monthsPaid)
+    };
+  }
+
   global.Analytics = {
     xirr, classifyTxn, inferCategory, getBenchmark, computeSchemeAnalytics, computePortfolioSummary,
-    computeFutureValue, computeMonthlySIP, computeActiveSIP
+    computeFutureValue, computeMonthlySIP, computeActiveSIP, computeLoanAmortization
   };
 })(window);

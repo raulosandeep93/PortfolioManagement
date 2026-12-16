@@ -16,11 +16,14 @@
     },
     nsc: [],
     epf: [],
+    debts: [],
     liveNavMap:    {},   // amfiCode → { nav, date, schemeName }
     activePerson:  null, // null = All, otherwise name string
     goalsMetadata: {},   // goalName → { targetAmount, targetDate }
     goals: {},           // key → goalName mapping
     fundReturnsMap: {},   // amfiCode → { oneYear, threeYear }
+    taxProfiles: {},      // fyStartYear → personName → { regime, salaryIncome, ... }
+    selectedTaxFY: null,
     isDirtySinceExport: false,
   };
 
@@ -47,16 +50,20 @@
         foreignEquities: state.foreignEquities,
         nsc: state.nsc,
         epf: state.epf,
+        debts: state.debts,
         liveNavMap: state.liveNavMap,
         goalsMetadata: state.goalsMetadata,
         goals: state.goals,
         fundReturnsMap: state.fundReturnsMap,
+        taxProfiles: state.taxProfiles,
+        selectedTaxFY: state.selectedTaxFY,
       };
       localStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(data));
       localStorage.setItem('folio_savings', JSON.stringify(state.savings));
       localStorage.setItem('folio_foreign', JSON.stringify(state.foreignEquities));
       localStorage.setItem('folio_nsc', JSON.stringify(state.nsc));
       localStorage.setItem('folio_epf', JSON.stringify(state.epf));
+      localStorage.setItem('folio_debts', JSON.stringify(state.debts));
       // Use the SAME keys as ui.js so goal edits are never lost
       localStorage.setItem('foliosense_goals_meta', JSON.stringify(state.goalsMetadata));
       localStorage.setItem('foliosense_goals', JSON.stringify(state.goals));
@@ -127,6 +134,9 @@
       state.foreignEquities = load('foreignEquities', 'folio_foreign', { barclays: { grants: [] } });
       state.nsc = load('nsc', 'folio_nsc', []);
       state.epf = load('epf', 'folio_epf', []);
+      state.debts = load('debts', 'folio_debts', []);
+      state.taxProfiles = (parsed.taxProfiles && typeof parsed.taxProfiles === 'object') ? parsed.taxProfiles : {};
+      state.selectedTaxFY = parsed.selectedTaxFY || null;
 
       // Robust goal metadata merge: preserves custom values (targetAmount > 0)
       const loadGoalsMetadata = () => {
@@ -339,6 +349,14 @@
 
       if (state.savings) {
         UI.renderSavingsDashboard(state.savings, activePerson);
+      }
+
+      if (state.debts) {
+        UI.renderDebtsDashboard(state.debts, activePerson);
+      }
+
+      if (global.AdvanceTax) {
+        UI.renderTaxDashboard(state, activePerson);
       }
       
       UI.updateBackupReminder(state.isDirtySinceExport);
@@ -1080,6 +1098,413 @@
                     saveState();
                     refreshDashboard();
                     UI.toast('info', 'Portfolio Removed', 'MF statement removed.');
+                }
+            }
+        });
+    }
+
+    // Debts / Home Loan Modal & Table Delegation
+    setClick('btn-add-debt', () => {
+        const modal = document.getElementById('debt-modal');
+        if (modal) modal.style.display = 'flex';
+        const holderEl = document.getElementById('debt-holder');
+        if (holderEl) holderEl.value = state.activePerson || '';
+    });
+    setClick('debt-cancel', () => {
+        const modal = document.getElementById('debt-modal');
+        if (modal) modal.style.display = 'none';
+    });
+    setClick('debt-submit', () => {
+        const type = document.getElementById('debt-type')?.value || 'Home Loan';
+        const lender = (document.getElementById('debt-lender')?.value || '').trim() || 'Bank / Lender';
+        const holder = (document.getElementById('debt-holder')?.value || '').trim() || state.activePerson || '';
+        const outstanding = parseFloat(document.getElementById('debt-outstanding')?.value) || 0;
+        const sanctionedAmount = parseFloat(document.getElementById('debt-sanctioned')?.value) || outstanding;
+        const rate = parseFloat(document.getElementById('debt-rate')?.value) || 0;
+        let emi = parseFloat(document.getElementById('debt-emi')?.value) || 0;
+        const remainingMonths = parseInt(document.getElementById('debt-months')?.value, 10) || 0;
+
+        if (outstanding <= 0) {
+            UI.toast('warning', 'Invalid Amount', 'Please enter the outstanding principal.');
+            return;
+        }
+
+        // Auto-compute standard EMI if left blank and rate + months are provided
+        if (emi <= 0 && rate > 0 && remainingMonths > 0) {
+            const r = (rate / 100) / 12;
+            const pow = Math.pow(1 + r, remainingMonths);
+            emi = Math.round((outstanding * r * pow) / (pow - 1));
+        }
+
+        if (!state.debts) state.debts = [];
+        state.debts.push({
+            id: Date.now(),
+            type,
+            lender,
+            holder,
+            sanctionedAmount,
+            outstanding,
+            rate,
+            emi,
+            remainingMonths
+        });
+
+        state.isDirtySinceExport = true;
+        saveState();
+        refreshDashboard();
+
+        const modal = document.getElementById('debt-modal');
+        if (modal) modal.style.display = 'none';
+        ['debt-lender', 'debt-outstanding', 'debt-sanctioned', 'debt-rate', 'debt-emi', 'debt-months'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        UI.toast('success', 'Loan Added', `${type} (${lender}) saved.`);
+    });
+
+    const debtsTable = document.getElementById('debts-tbody');
+    if (debtsTable) {
+        debtsTable.addEventListener('change', (e) => {
+            const id = parseInt(e.target.dataset.id, 10);
+            const item = (state.debts || []).find(d => d.id === id);
+            if (!item) return;
+
+            if (e.target.classList.contains('debts-holder-input')) {
+                item.holder = e.target.value.trim();
+                state.isDirtySinceExport = true;
+                saveState();
+                refreshDashboard();
+                UI.toast('info', 'Holder Updated', `Loan tagged to "${item.holder || 'Unassigned'}".`);
+            } else if (e.target.classList.contains('debts-outstanding-input')) {
+                item.outstanding = Math.max(0, parseFloat(e.target.value) || 0);
+                state.isDirtySinceExport = true;
+                saveState();
+                refreshDashboard();
+                UI.toast('info', 'Balance Updated', `Outstanding principal updated to ${UI.fmt(item.outstanding)}.`);
+            }
+        });
+
+        debtsTable.addEventListener('click', (e) => {
+            const delBtn = e.target.closest('.btn-delete-debt');
+            if (delBtn) {
+                const id = parseInt(delBtn.dataset.id, 10);
+                if (confirm('Are you sure you want to delete this loan?')) {
+                    state.debts = (state.debts || []).filter(d => d.id !== id);
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    refreshDashboard();
+                    UI.toast('info', 'Loan Removed', 'Loan entry deleted.');
+                }
+            }
+        });
+    }
+
+    // Debt Simulator Controls (loan selector, extra EMIs/yr, annual EMI hike, manual month prepayments)
+    const getActiveSimLoan = () => {
+        const selId = document.getElementById('debt-sim-select')?.value || state.selectedDebtSimId;
+        return (state.debts || []).find(d => String(d.id) === String(selId)) || (state.debts || [])[0];
+    };
+    const debtSimSelect = document.getElementById('debt-sim-select');
+    if (debtSimSelect) {
+        debtSimSelect.addEventListener('change', (e) => {
+            state.selectedDebtSimId = e.target.value;
+            UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+        });
+    }
+    const debtExtraEmiEl = document.getElementById('debt-sim-extra-emi');
+    if (debtExtraEmiEl) {
+        debtExtraEmiEl.addEventListener('change', (e) => {
+            const loan = getActiveSimLoan();
+            if (!loan) return;
+            loan.extraEmisPerYear = Math.max(0, parseFloat(e.target.value) || 0);
+            state.isDirtySinceExport = true;
+            saveState();
+            UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+        });
+    }
+    const debtHikeEl = document.getElementById('debt-sim-hike');
+    if (debtHikeEl) {
+        debtHikeEl.addEventListener('change', (e) => {
+            const loan = getActiveSimLoan();
+            if (!loan) return;
+            loan.annualEmiHikePct = Math.max(0, parseFloat(e.target.value) || 0);
+            state.isDirtySinceExport = true;
+            saveState();
+            UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+        });
+    }
+    const debtSchedBody = document.getElementById('debt-schedule-tbody');
+    if (debtSchedBody) {
+        debtSchedBody.addEventListener('change', (e) => {
+            if (!e.target.classList.contains('debt-manual-prepay-input')) return;
+            const loanId = parseInt(e.target.dataset.loanId, 10);
+            const month = parseInt(e.target.dataset.month, 10);
+            const loan = (state.debts || []).find(d => d.id === loanId);
+            if (!loan || !month) return;
+            if (!loan.manualPrepayments) loan.manualPrepayments = {};
+            const amt = Math.max(0, parseFloat(e.target.value) || 0);
+            if (amt > 0) loan.manualPrepayments[month] = amt;
+            else delete loan.manualPrepayments[month];
+            state.isDirtySinceExport = true;
+            saveState();
+            UI.renderDebtsDashboard(state.debts, state.activePerson || '');
+        });
+    }
+
+    // Advance Tax FY selector & per-person input delegation
+    const taxFySelect = document.getElementById('tax-fy-select');
+    if (taxFySelect) {
+        taxFySelect.addEventListener('change', (e) => {
+            state.selectedTaxFY = parseInt(e.target.value, 10) || global.AdvanceTax?.getCurrentFYStartYear();
+            saveState();
+            UI.renderTaxDashboard(state, state.activePerson || '');
+        });
+    }
+
+    const getPersonTaxProfile = (person) => {
+        const fy = String(state.selectedTaxFY || global.AdvanceTax?.getCurrentFYStartYear() || 2026);
+        if (!state.taxProfiles) state.taxProfiles = {};
+        if (!state.taxProfiles[fy]) state.taxProfiles[fy] = {};
+        if (!state.taxProfiles[fy][person]) state.taxProfiles[fy][person] = {};
+        return state.taxProfiles[fy][person];
+    };
+
+    const parsePDFWithRetry = async (fn, file) => {
+        let password = '';
+        let attempt = 0;
+        while (attempt < 4) {
+            try {
+                const res = await fn(file, password);
+                closePasswordModal();
+                return res;
+            } catch (err) {
+                const msg = err?.message || String(err);
+                if (msg.includes('password') || msg.includes('Password') || err?.name === 'PasswordException') {
+                    password = await promptPassword(file.name);
+                    if (password === '__SKIP__') { closePasswordModal(); return null; }
+                    if (attempt > 0) document.getElementById('pw-error').style.display = '';
+                    attempt++;
+                } else {
+                    closePasswordModal();
+                    throw err;
+                }
+            }
+        }
+        closePasswordModal();
+        return null;
+    };
+
+    const taxContainer = document.getElementById('tax-persons-container');
+    if (taxContainer) {
+        taxContainer.addEventListener('click', (e) => {
+            const modeBtn = e.target.closest('.tax-salary-mode-btn');
+            if (modeBtn) {
+                const { person, mode } = modeBtn.dataset;
+                if (person && mode) {
+                    const prof = getPersonTaxProfile(person);
+                    prof.salarySource = mode;
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    UI.renderTaxDashboard(state, state.activePerson || '');
+                }
+                return;
+            }
+            const fcBtn = e.target.closest('.btn-upload-tax-forecast');
+            if (fcBtn) {
+                const card = fcBtn.closest('.tax-person-card');
+                const inp = card?.querySelector('.tax-forecast-file');
+                if (inp) inp.click();
+                return;
+            }
+            const slipBtn = e.target.closest('.btn-upload-tax-slips');
+            if (slipBtn) {
+                const card = slipBtn.closest('.tax-person-card');
+                const inp = card?.querySelector('.tax-slips-file');
+                if (inp) inp.click();
+                return;
+            }
+            const pnlBtn = e.target.closest('.btn-upload-tax-pnl');
+            if (pnlBtn) {
+                const card = pnlBtn.closest('.tax-person-card');
+                const inp = card?.querySelector('.tax-pnl-file');
+                if (inp) inp.click();
+                return;
+            }
+            const dhanBtn = e.target.closest('.btn-upload-dhan-pnl');
+            if (dhanBtn) {
+                const card = dhanBtn.closest('.tax-person-card');
+                const inp = card?.querySelector('.dhan-pnl-file');
+                if (inp) inp.click();
+            }
+        });
+
+        taxContainer.addEventListener('change', async (e) => {
+            const target = e.target;
+
+            // 1. Standard tax field inputs
+            if (target.classList.contains('tax-field-input')) {
+                const { person, field } = target.dataset;
+                if (!person || !field) return;
+                const prof = getPersonTaxProfile(person);
+                prof[field] = (target.type === 'number') ? (parseFloat(target.value) || 0) : target.value;
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.updateBackupReminder(true);
+                UI.renderTaxDashboard(state, state.activePerson || '');
+                return;
+            }
+
+            // 2. Monthly slip manual inputs
+            if (target.classList.contains('tax-slip-input')) {
+                const { person, month, subfield } = target.dataset;
+                if (!person || !month || !subfield) return;
+                const prof = getPersonTaxProfile(person);
+                if (!prof.monthlySlips) prof.monthlySlips = {};
+                if (!prof.monthlySlips[month]) prof.monthlySlips[month] = { gross: 0, tds: 0 };
+                prof.monthlySlips[month][subfield] = parseFloat(target.value) || 0;
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.updateBackupReminder(true);
+                UI.renderTaxDashboard(state, state.activePerson || '');
+                return;
+            }
+
+            // 3. Project remaining months checkbox
+            if (target.classList.contains('tax-project-slips-cb')) {
+                const person = target.dataset.person;
+                if (!person) return;
+                const prof = getPersonTaxProfile(person);
+                prof.projectSlips = target.checked;
+                state.isDirtySinceExport = true;
+                saveState();
+                UI.renderTaxDashboard(state, state.activePerson || '');
+                return;
+            }
+
+            // 4. Organization Tax Forecast upload
+            if (target.classList.contains('tax-forecast-file')) {
+                const file = target.files?.[0];
+                const person = target.dataset.person;
+                target.value = '';
+                if (!file || !person || !global.TaxParsers) return;
+                try {
+                    UI.showLoading('Reading Tax Forecast…', file.name, 40);
+                    const parsed = await parsePDFWithRetry(global.TaxParsers.parseTaxForecastFile, file);
+                    UI.hideLoading();
+                    if (!parsed) return;
+                    const prof = getPersonTaxProfile(person);
+                    prof.salarySource = 'forecast';
+                    prof.forecastFilename = parsed.filename;
+                    if (parsed.salaryIncome > 0) prof.salaryIncome = parsed.salaryIncome;
+                    if (parsed.tdsDeducted > 0) prof.tdsDeducted = parsed.tdsDeducted;
+                    if (parsed.deductionNPS > 0) prof.deductionNPS = parsed.deductionNPS;
+                    if (parsed.deduction80C > 0) prof.deduction80C = parsed.deduction80C;
+                    if (parsed.deduction80D > 0) prof.deduction80D = parsed.deduction80D;
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    UI.updateBackupReminder(true);
+                    UI.renderTaxDashboard(state, state.activePerson || '');
+                    UI.toast('success', 'Forecast Loaded', `${file.name} applied for ${person}. Review extracted numbers.`);
+                } catch (err) {
+                    UI.hideLoading();
+                    console.error(err);
+                    UI.toast('error', 'Forecast Parse Error', `Could not read ${file.name}.`);
+                }
+                return;
+            }
+
+            // 5. Monthly Salary Slip PDF(s) upload
+            if (target.classList.contains('tax-slips-file')) {
+                const files = Array.from(target.files || []);
+                const person = target.dataset.person;
+                target.value = '';
+                if (files.length === 0 || !person || !global.TaxParsers) return;
+                const prof = getPersonTaxProfile(person);
+                prof.salarySource = 'slips';
+                if (!prof.monthlySlips) prof.monthlySlips = {};
+                const fyMonths = global.AdvanceTax?.FY_MONTHS || ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+                let loaded = 0;
+                try {
+                    UI.showLoading('Parsing Salary Slips…', `0 / ${files.length}`, 10);
+                    for (let i = 0; i < files.length; i++) {
+                        UI.setLoading('Parsing Salary Slips…', files[i].name, Math.round(((i + 1) / files.length) * 90));
+                        const parsed = await parsePDFWithRetry(global.TaxParsers.parseSalarySlipPDF, files[i]);
+                        if (!parsed) continue;
+                        let mKey = parsed.monthKey;
+                        if (!mKey) {
+                            mKey = fyMonths.find(m => !prof.monthlySlips[m] || (!prof.monthlySlips[m].gross && !prof.monthlySlips[m].tds)) || fyMonths[0];
+                        }
+                        prof.monthlySlips[mKey] = { gross: parsed.gross, tds: parsed.tds };
+                        if (parsed.nps > 0) prof.deductionNPS = (parseFloat(prof.deductionNPS) || 0) + parsed.nps;
+                        loaded++;
+                    }
+                    UI.hideLoading();
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    UI.updateBackupReminder(true);
+                    UI.renderTaxDashboard(state, state.activePerson || '');
+                    UI.toast('success', 'Salary Slips Loaded', `${loaded} slip(s) added for ${person}.`);
+                } catch (err) {
+                    UI.hideLoading();
+                    console.error(err);
+                    UI.toast('error', 'Payslip Parse Error', 'Could not read one or more salary slip PDFs.');
+                }
+                return;
+            }
+
+            // 6. Zerodha Tax P&L XLSX/CSV upload
+            if (target.classList.contains('tax-pnl-file')) {
+                const file = target.files?.[0];
+                const person = target.dataset.person;
+                target.value = '';
+                if (!file || !person || !global.TaxParsers) return;
+                try {
+                    UI.showLoading('Parsing Zerodha Tax P&L…', file.name, 50);
+                    const parsed = await global.TaxParsers.parseZerodhaTaxPnL(file);
+                    UI.hideLoading();
+                    const prof = getPersonTaxProfile(person);
+                    prof.stockSTCG = parsed.stockSTCG;
+                    prof.stockLTCG = parsed.stockLTCG;
+                    if (parsed.stockDividends > 0) prof.stockDividends = parsed.stockDividends;
+                    prof.taxPnlFilename = parsed.filename;
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    UI.updateBackupReminder(true);
+                    UI.renderTaxDashboard(state, state.activePerson || '');
+                    UI.toast('success', 'Tax P&L Loaded', `STCG: ${UI.fmt(parsed.stockSTCG)} · LTCG: ${UI.fmt(parsed.stockLTCG)}`);
+                } catch (err) {
+                    UI.hideLoading();
+                    console.error(err);
+                    UI.toast('error', 'Tax P&L Error', `Could not read ${file.name}. Is it a Zerodha Tax P&L XLSX/CSV?`);
+                }
+                return;
+            }
+
+            // 7. Dhan F&O / Tax P&L XLSX/CSV upload
+            if (target.classList.contains('dhan-pnl-file')) {
+                const file = target.files?.[0];
+                const person = target.dataset.person;
+                target.value = '';
+                if (!file || !person || !global.TaxParsers) return;
+                try {
+                    UI.showLoading('Parsing Dhan P&L…', file.name, 50);
+                    const parsed = await global.TaxParsers.parseDhanPnL(file);
+                    UI.hideLoading();
+                    const prof = getPersonTaxProfile(person);
+                    prof.fnoPnL = parsed.fnoPnL;
+                    if (parsed.stockSTCG !== 0) prof.stockSTCG = parsed.stockSTCG;
+                    if (parsed.stockLTCG !== 0) prof.stockLTCG = parsed.stockLTCG;
+                    if (parsed.stockDividends > 0) prof.stockDividends = parsed.stockDividends;
+                    prof.dhanPnlFilename = parsed.filename;
+                    state.isDirtySinceExport = true;
+                    saveState();
+                    UI.updateBackupReminder(true);
+                    UI.renderTaxDashboard(state, state.activePerson || '');
+                    UI.toast('success', 'Dhan P&L Loaded', `F&O Net P&L: ${UI.fmt(parsed.fnoPnL)}`);
+                } catch (err) {
+                    UI.hideLoading();
+                    console.error(err);
+                    UI.toast('error', 'Dhan P&L Error', `Could not read ${file.name}. Is it a Dhan Tax / F&O P&L XLSX/CSV?`);
                 }
             }
         });

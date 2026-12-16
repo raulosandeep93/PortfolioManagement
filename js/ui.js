@@ -89,6 +89,10 @@
       const n = (item.holder || item.name || '').trim();
       if (n) names.add(n);
     });
+    // 8. Debts / Loans
+    (state.debts || []).forEach(item => {
+      if (item.holder && item.holder.trim()) names.add(item.holder.trim());
+    });
     return Array.from(names);
   }
 
@@ -332,7 +336,8 @@
           foreignEquities: [],
           bankSavings: { accounts: [], fds: [], rds: [] },
           nsc: [],
-          epf: []
+          epf: [],
+          debts: []
         };
       }
       return map[name];
@@ -550,6 +555,26 @@
       pEntry.summary.totalCurrentValue += total;
     });
 
+    // 8. Debts / Loans
+    let overallDebt = 0;
+    (currentState.debts || []).forEach(item => {
+      const pEntry = ensurePerson(byPerson, item.holder);
+      const outstanding = parseFloat(item.outstanding) || 0;
+      const emi = parseFloat(item.emi) || 0;
+      const rate = parseFloat(item.rate) || 0;
+      pEntry.debts.push({
+        type: item.type || 'Home Loan',
+        lender: item.lender || '',
+        sanctionedAmount: r2(item.sanctionedAmount || 0),
+        outstanding: r2(outstanding),
+        ratePct: rate,
+        emi: r2(emi),
+        remainingMonths: parseInt(item.remainingMonths, 10) || 0
+      });
+      pEntry.summary.totalDebt = (pEntry.summary.totalDebt || 0) + outstanding;
+      overallDebt += outstanding;
+    });
+
     // Round person summaries & build overall summary
     const overallByAsset = {
       mutualFunds: 0,
@@ -563,15 +588,40 @@
     let overallCurrent = 0;
     let overallInvested = 0;
 
-    Object.values(byPerson).forEach(pEntry => {
+    const selectedFY = parseInt(currentState.selectedTaxFY, 10) || (global.AdvanceTax ? global.AdvanceTax.getCurrentFYStartYear() : 2026);
+    const fyProfiles = (currentState.taxProfiles && currentState.taxProfiles[String(selectedFY)]) || {};
+
+    Object.entries(byPerson).forEach(([personName, pEntry]) => {
       overallCurrent += pEntry.summary.totalCurrentValue;
       overallInvested += pEntry.summary.totalInvested;
       pEntry.summary.totalCurrentValue = r2(pEntry.summary.totalCurrentValue);
       pEntry.summary.totalInvested = r2(pEntry.summary.totalInvested);
+      pEntry.summary.totalDebt = r2(pEntry.summary.totalDebt || 0);
+      pEntry.summary.netWorthAfterDebt = r2(pEntry.summary.totalCurrentValue - pEntry.summary.totalDebt);
       Object.keys(overallByAsset).forEach(k => {
         overallByAsset[k] += pEntry.summary.byAssetClass[k];
         pEntry.summary.byAssetClass[k] = r2(pEntry.summary.byAssetClass[k]);
       });
+      if (global.AdvanceTax && personName !== 'Unassigned') {
+        const t = global.AdvanceTax.computeTaxForPerson(currentState, personName, fyProfiles[personName] || {}, selectedFY);
+        pEntry.advanceTax = {
+          financialYear: global.AdvanceTax.getFYLabel(selectedFY),
+          regime: t.regime,
+          totalTaxLiability: r2(t.totalTaxLiability),
+          tdsDeducted: r2(t.tdsDeducted),
+          netAdvanceTaxPayable: r2(t.netAdvanceTaxPayable),
+          totalAdvancePaid: r2(t.totalAdvancePaid),
+          remainingTax: r2(t.remainingTax),
+          schedule: t.schedule.map(q => ({
+            quarter: q.id,
+            dueDate: q.label,
+            cumPct: q.pct,
+            cumTarget: r2(q.cumTarget),
+            paidInQ: r2(q.paidInQ),
+            dueNow: r2(q.dueNow)
+          }))
+        };
+      }
     });
 
     Object.keys(overallByAsset).forEach(k => {
@@ -633,6 +683,8 @@
       overallSummary: {
         totalCurrentValue: r2(overallCurrent),
         totalInvested: r2(overallInvested),
+        totalDebt: r2(overallDebt),
+        netWorthAfterDebt: r2(overallCurrent - overallDebt),
         byAssetClass: overallByAsset
       },
       byPerson,
@@ -1155,6 +1207,10 @@
       if (id === 'stocks-in') updateStocksViewState(hasStocks);
       // Explicitly update Savings if switching to Savings
       if (id === 'savings') renderSavingsDashboard(state.savings);
+      // Render Debts screen if switching to Debts
+      if (id === 'debts') renderDebtsDashboard(state.debts || [], state.activePerson || '');
+      // Render Advance Tax screen if switching to Tax
+      if (id === 'tax') renderTaxDashboard(state, state.activePerson || '');
 
       // 4. Update Global Nav Actions
       const addBtn = document.getElementById('nav-add-btn');
@@ -1347,7 +1403,8 @@
       || (state.savings && (state.savings.accounts.length > 0 || state.savings.fds.length > 0 || state.savings.rds.length > 0))
       || (state.foreignEquities?.barclays?.grants?.length > 0)
       || (state.epf && state.epf.length > 0)
-      || (state.nsc && state.nsc.length > 0);
+      || (state.nsc && state.nsc.length > 0)
+      || (state.debts && state.debts.length > 0);
     updateOverviewState(hasData);
     if (!hasData) return;
 
@@ -1439,11 +1496,22 @@
     }
 
     const grandTotal = mfTotal + stocksTotal + npsTotal + savingsTotal + foreignTotal + nscTotal + epfTotal;
+    let debtTotal = 0;
+    if (state.debts && state.debts.length > 0) {
+      state.debts.forEach(d => {
+        if (pFilter && (d.holder || '') !== pFilter) return;
+        debtTotal += parseFloat(d.outstanding) || 0;
+      });
+    }
 
     // ── Update header ─────────────────────────────────────────────────────
     document.getElementById('landing-total-val').textContent = fmt(grandTotal);
     const deltaEl = document.getElementById('landing-total-delta');
-    deltaEl.textContent = `${fmtPct(summary.absoluteReturn)} MF return`;
+    if (debtTotal > 0) {
+      deltaEl.textContent = `${fmtPct(summary.absoluteReturn)} MF return · Net of Debt: ${fmt(grandTotal - debtTotal)}`;
+    } else {
+      deltaEl.textContent = `${fmtPct(summary.absoluteReturn)} MF return`;
+    }
     deltaEl.className = 'ln-delta ' + (summary.absoluteReturn >= 0 ? 'positive' : 'negative');
 
     // ── Update asset cards ────────────────────────────────────────────────
@@ -2424,6 +2492,465 @@
     });
   });
 
+  /* ════════════════════════════════════════════════ DEBTS / HOME LOAN */
+  function renderDebtsDashboard(debts, activePerson) {
+    const rawList = Array.isArray(debts) ? debts : [];
+    const pFilter = (activePerson != null && activePerson !== '') ? activePerson : (global.appState?.activePerson || '');
+    const list = pFilter ? rawList.filter(item => (item.holder || '') === pFilter) : rawList;
+
+    const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+    const tbody = document.getElementById('debts-tbody');
+
+    let totalOutstanding = 0;
+    let totalEMI = 0;
+    let weightedRateSum = 0;
+    let annualInterest = 0;
+
+    list.forEach(d => {
+      const out = parseFloat(d.outstanding) || 0;
+      const emi = parseFloat(d.emi) || 0;
+      const rate = parseFloat(d.rate) || 0;
+      totalOutstanding += out;
+      totalEMI += emi;
+      weightedRateSum += out * rate;
+      annualInterest += out * (rate / 100);
+    });
+
+    const avgRate = totalOutstanding > 0 ? (weightedRateSum / totalOutstanding) : 0;
+    setT('debts-total-outstanding', fmt(totalOutstanding));
+    setT('debts-count-sub', `${list.length} Active Loan${list.length === 1 ? '' : 's'}`);
+    setT('debts-total-emi', fmt(totalEMI));
+    setT('debts-avg-rate', avgRate.toFixed(2) + '%');
+    setT('debts-annual-interest', fmt(annualInterest));
+
+    if (tbody) {
+      if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:40px; color:var(--text3)">No loans added yet. Click "Add Home Loan / Debt" to begin.</td></tr>`;
+      } else {
+        tbody.innerHTML = list.map(d => {
+          const out = parseFloat(d.outstanding) || 0;
+          const sanc = parseFloat(d.sanctionedAmount) || out;
+          const emi = parseFloat(d.emi) || 0;
+          const rate = parseFloat(d.rate) || 0;
+          const months = parseInt(d.remainingMonths, 10) || 0;
+          const tenureText = months > 0
+            ? (months >= 12 ? `${(months / 12).toFixed(1)} yr (${months} mo)` : `${months} mo`)
+            : '—';
+          return `<tr>
+            <td>
+              <div class="td-fund-name">${d.type || 'Home Loan'}</div>
+              <div class="td-amc">${d.lender || 'Bank / Lender'}</div>
+            </td>
+            <td><input type="text" class="debts-holder-input holder-input" data-id="${d.id}" list="global-persons-list" value="${d.holder || ''}" placeholder="Tag holder..." /></td>
+            <td style="text-align:right">${rate.toFixed(2)}%</td>
+            <td style="text-align:right">${emi > 0 ? fmt(emi) : '—'}</td>
+            <td style="text-align:right">${tenureText}</td>
+            <td style="text-align:right">${fmt(sanc)}</td>
+            <td style="text-align:right">
+              <input type="number" class="form-input debts-outstanding-input" data-id="${d.id}" value="${out}" style="width:120px; text-align:right; padding:3px 6px; font-size:12px" />
+            </td>
+            <td style="text-align:right">
+              <button class="btn-icon btn-delete-debt" data-id="${d.id}" title="Delete" style="background:none; border:none; cursor:pointer; opacity:0.6">🗑️</button>
+            </td>
+          </tr>`;
+        }).join('');
+      }
+    }
+
+    renderDebtSimulator(list);
+  }
+
+  let debtAmortChart = null;
+  function renderDebtSimulator(list) {
+    const simSection = document.getElementById('debt-simulator-section');
+    if (!simSection || !global.Analytics?.computeLoanAmortization) return;
+
+    if (!list || list.length === 0) {
+      simSection.style.display = 'none';
+      return;
+    }
+    simSection.style.display = '';
+
+    const sel = document.getElementById('debt-sim-select');
+    const selectedId = global.appState?.selectedDebtSimId;
+    let activeLoan = list.find(d => String(d.id) === String(selectedId)) || list[0];
+
+    if (sel) {
+      sel.innerHTML = list.map(d => `<option value="${d.id}" ${d.id === activeLoan.id ? 'selected' : ''}>${d.type || 'Home Loan'} — ${d.lender || 'Bank'}${d.holder ? ` (${d.holder})` : ''}</option>`).join('');
+    }
+
+    const extraEl = document.getElementById('debt-sim-extra-emi');
+    const hikeEl = document.getElementById('debt-sim-hike');
+    if (extraEl) extraEl.value = activeLoan.extraEmisPerYear || 0;
+    if (hikeEl) hikeEl.value = activeLoan.annualEmiHikePct || 0;
+
+    const sim = global.Analytics.computeLoanAmortization(activeLoan);
+    const setT = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
+    setT('debt-sim-base-int', fmt(sim.baseline.totalInterest));
+    setT('debt-sim-base-tenure', `${(sim.baseline.monthsPaid / 12).toFixed(1)} yrs (${sim.baseline.monthsPaid} mo)`);
+    setT('debt-sim-pre-int', fmt(sim.withPrepay.totalInterest));
+    setT('debt-sim-pre-total', `Total paid: ${fmt(sim.withPrepay.totalPaid)}`);
+    setT('debt-sim-saved', fmt(sim.interestSaved));
+    setT('debt-sim-months-saved', `${sim.monthsSaved} month${sim.monthsSaved === 1 ? '' : 's'} saved`);
+    setT('debt-sim-paid-in', `${(sim.withPrepay.monthsPaid / 12).toFixed(1)} yrs`);
+    setT('debt-sim-paid-months', `${sim.withPrepay.monthsPaid} months`);
+
+    // Render Chart.js comparison (sampled yearly or every N months for crispness)
+    const canvas = document.getElementById('chart-debt-amortization');
+    if (canvas && typeof Chart !== 'undefined') {
+      if (debtAmortChart) debtAmortChart.destroy();
+      const baseRows = sim.baseline.rows;
+      const preRows = sim.withPrepay.rows;
+      const maxLen = Math.max(baseRows.length, preRows.length);
+      const step = maxLen > 60 ? 12 : (maxLen > 24 ? 3 : 1);
+
+      const labels = [];
+      const baseData = [];
+      const preData = [];
+      for (let m = 1; m <= maxLen; m++) {
+        if (m === 1 || m % step === 0 || m === maxLen) {
+          labels.push(step === 12 ? `Yr ${Math.ceil(m / 12)}` : `M${m}`);
+          baseData.push(Math.round(baseRows[m - 1]?.closingBalance ?? 0));
+          preData.push(Math.round(preRows[m - 1]?.closingBalance ?? 0));
+        }
+      }
+
+      debtAmortChart = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Baseline Outstanding', data: baseData, borderColor: '#64748b', backgroundColor: 'rgba(100,116,139,0.08)', fill: true, tension: 0.25, pointRadius: 2 },
+            { label: 'With Prepayments', data: preData, borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.12)', fill: true, tension: 0.25, pointRadius: 2 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'top', labels: { color: '#94a3b8', boxWidth: 12 } } },
+          scales: {
+            x: { ticks: { color: '#94a3b8', font: { size: 11 } }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8', font: { size: 11 }, callback: (v) => fmt(v) }, grid: { color: 'rgba(148,163,184,0.1)' } }
+          }
+        }
+      });
+    }
+
+    // Render month-by-month schedule table
+    const schedBody = document.getElementById('debt-schedule-tbody');
+    if (schedBody) {
+      schedBody.innerHTML = sim.withPrepay.rows.map(r => `
+        <tr>
+          <td><strong>${r.month}</strong></td>
+          <td style="text-align:right">${fmt(r.emi)}</td>
+          <td style="text-align:right" class="positive">${fmt(r.towardsPrincipal)}</td>
+          <td style="text-align:right">${fmt(r.towardsInterest)}</td>
+          <td style="text-align:right">${r.autoPrepay > 0 ? fmt(r.autoPrepay) : '—'}</td>
+          <td style="text-align:right">
+            <input type="number" min="0" class="form-input debt-manual-prepay-input" data-loan-id="${activeLoan.id}" data-month="${r.month}" value="${r.manualPrepay > 0 ? r.manualPrepay : ''}" placeholder="0" style="width:105px; text-align:right; padding:2px 6px; font-size:12px" />
+          </td>
+          <td style="text-align:right"><strong>${fmt(r.closingBalance)}</strong></td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  /* ════════════════════════════════════════════════ ADVANCE TAX DASHBOARD */
+  function renderTaxDashboard(state, activePerson) {
+    if (!global.AdvanceTax) return;
+    const container = document.getElementById('tax-persons-container');
+    const fySelect = document.getElementById('tax-fy-select');
+    if (!container) return;
+
+    const currentFY = global.AdvanceTax.getCurrentFYStartYear();
+    const selectedFY = parseInt(state?.selectedTaxFY, 10) || currentFY;
+
+    if (fySelect) {
+      const years = [currentFY - 1, currentFY];
+      fySelect.innerHTML = years
+        .map(y => `<option value="${y}" ${y === selectedFY ? 'selected' : ''}>${global.AdvanceTax.getFYLabel(y)}</option>`)
+        .join('');
+    }
+
+    const pFilter = (activePerson != null && activePerson !== '') ? activePerson : (state?.activePerson || '');
+    const allNames = getAllPersonNames(state || {});
+    const targetNames = pFilter ? allNames.filter(n => n === pFilter) : allNames;
+
+    if (targetNames.length === 0) {
+      container.innerHTML = `
+        <div class="table-section" style="padding:36px; text-align:center">
+          <div style="font-size:28px; margin-bottom:8px">🧾</div>
+          <h3 style="margin:0 0 6px">No Portfolio Holders Found</h3>
+          <p style="color:var(--text3); margin:0; font-size:13px">Tag holder names on your uploaded statements (Mutual Funds, Stocks, NPS, Savings, NSC, EPF) to compute per-person Advance Tax.</p>
+        </div>`;
+      return;
+    }
+
+    const fyKey = String(selectedFY);
+    const allProfiles = (state?.taxProfiles && state.taxProfiles[fyKey]) || {};
+
+    container.innerHTML = targetNames.map(name => {
+      const prof = allProfiles[name] || {};
+      const res = global.AdvanceTax.computeTaxForPerson(state, name, prof, selectedFY);
+      const color = personColorByName(name);
+      const escName = name.replace(/"/g, '&quot;');
+      const isOld = res.regime === 'old';
+      const valOrEmpty = (v) => (v !== undefined && v !== null && v !== '' && Number(v) !== 0) ? v : '';
+      const salarySource = prof.salarySource || 'manual';
+      const slipsSummary = global.AdvanceTax.summarizeMonthlySlips(prof);
+      const monthlySlips = prof.monthlySlips || {};
+      const fyMonths = global.AdvanceTax.FY_MONTHS || ['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar'];
+
+      return `
+        <div class="table-section tax-person-card" style="padding:20px; border:1px solid var(--border); border-radius:12px">
+          <div class="table-header-row" style="flex-wrap:wrap; gap:12px; margin-bottom:16px">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+              <span class="tab-dot" style="width:10px; height:10px; border-radius:50%; background:${color}; display:inline-block"></span>
+              <h3 class="table-heading" style="margin:0">${name}</h3>
+              <span class="pill" style="font-size:11px; padding:3px 10px; ${res.advanceTaxRequired ? 'background:rgba(245,158,11,0.15); color:#f59e0b' : 'background:rgba(16,185,129,0.15); color:#10b981'}">
+                ${res.advanceTaxRequired ? 'Sec 208: Advance Tax Applicable' : 'No Advance Tax Due (< ₹10,000)'}
+              </span>
+            </div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+              <select class="filter-select tax-field-input" data-person="${escName}" data-field="regime">
+                <option value="new" ${!isOld ? 'selected' : ''}>New Regime (${global.AdvanceTax.getFYLabel(selectedFY)})</option>
+                <option value="old" ${isOld ? 'selected' : ''}>Old Regime</option>
+              </select>
+              <select class="filter-select tax-field-input" data-person="${escName}" data-field="ageGroup">
+                <option value="below60" ${(prof.ageGroup || 'below60') === 'below60' ? 'selected' : ''}>Age &lt; 60</option>
+                <option value="senior" ${prof.ageGroup === 'senior' ? 'selected' : ''}>Senior (60–79)</option>
+                <option value="superSenior" ${prof.ageGroup === 'superSenior' ? 'selected' : ''}>Super Senior (80+)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="summary-row" style="margin-bottom:20px">
+            <div class="summary-card">
+              <div class="sc-label">Total Tax Liability</div>
+              <div class="sc-value">${fmt(res.totalTaxLiability)}</div>
+              <div class="sc-sub">Incl. Surcharge &amp; 4% Cess</div>
+            </div>
+            <div class="summary-card">
+              <div class="sc-label">TDS Deducted</div>
+              <div class="sc-value">${fmt(res.tdsDeducted)}</div>
+              <div class="sc-sub">Employer / Bank / Other</div>
+            </div>
+            <div class="summary-card">
+              <div class="sc-label">Net Advance Tax</div>
+              <div class="sc-value">${fmt(res.netAdvanceTaxPayable)}</div>
+              <div class="sc-sub">Liability minus TDS</div>
+            </div>
+            <div class="summary-card ${res.remainingTax > 0 ? 'negative' : 'gain'}">
+              <div class="sc-label">Balance Remaining</div>
+              <div class="sc-value">${fmt(res.remainingTax)}</div>
+              <div class="sc-sub">Paid so far: ${fmt(res.totalAdvancePaid)}</div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:20px">
+            <!-- Left: Auto-pulled + Manual Inputs -->
+            <div style="display:flex; flex-direction:column; gap:14px">
+              <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+                <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:10px; text-transform:uppercase; letter-spacing:0.04em">Auto-Pulled from Uploaded Data (${global.AdvanceTax.getFYLabel(selectedFY)})</div>
+                <div style="display:grid; grid-template-columns:1fr auto; row-gap:6px; column-gap:12px; font-size:13px">
+                  <span style="color:var(--text3)">MF Equity STCG (20% u/s 111A)</span><strong>${fmt(res.auto.mfEquitySTCG)}</strong>
+                  <span style="color:var(--text3)">MF Equity LTCG (12.5% u/s 112A)</span><strong>${fmt(res.auto.mfEquityLTCG)}</strong>
+                  <span style="color:var(--text3)">MF Debt / Other Gains (Slab)</span><strong>${fmt(res.auto.mfDebtGain)}</strong>
+                  <span style="color:var(--text3)">MF Dividends (Slab)</span><strong>${fmt(res.auto.mfDividends)}</strong>
+                  <span style="color:var(--text3)">Bank / FD / RD Interest (Est. Annual)</span><strong>${fmt(res.auto.savingsInterest + res.auto.fdRdInterest)}</strong>
+                  <span style="color:var(--text3)">NSC Accrued Interest (Est. Annual)</span><strong>${fmt(res.auto.nscInterest)}</strong>
+                </div>
+              </div>
+
+              <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px">
+                  <span style="font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.04em">Salary &amp; TDS Source</span>
+                  <div style="display:flex; gap:4px; flex-wrap:wrap">
+                    <button type="button" class="btn ${salarySource === 'manual' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="manual" style="padding:3px 9px; font-size:11px">Manual</button>
+                    <button type="button" class="btn ${salarySource === 'forecast' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="forecast" style="padding:3px 9px; font-size:11px">Tax Forecast</button>
+                    <button type="button" class="btn ${salarySource === 'slips' ? 'btn-primary' : 'btn-ghost'} tax-salary-mode-btn" data-person="${escName}" data-mode="slips" style="padding:3px 9px; font-size:11px">Monthly Slips (${slipsSummary.recordedCount}/12)</button>
+                  </div>
+                </div>
+
+                ${salarySource === 'forecast' ? `
+                <div style="margin-bottom:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                  <input type="file" class="tax-forecast-file" data-person="${escName}" accept=".pdf,.xlsx,.xls,.csv" style="display:none" />
+                  <button type="button" class="btn btn-ghost btn-upload-tax-forecast" data-person="${escName}" style="padding:4px 10px; font-size:12px">📄 Upload Tax Forecast (PDF/XLSX/CSV)</button>
+                  ${prof.forecastFilename ? `<span style="font-size:11px; color:var(--text3)">Loaded: ${prof.forecastFilename}</span>` : ''}
+                </div>` : ''}
+
+                ${salarySource === 'slips' ? `
+                <div style="margin-bottom:10px; display:flex; flex-direction:column; gap:8px">
+                  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px">
+                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+                      <input type="file" class="tax-slips-file" data-person="${escName}" accept=".pdf" multiple style="display:none" />
+                      <button type="button" class="btn btn-ghost btn-upload-tax-slips" data-person="${escName}" style="padding:4px 10px; font-size:12px">📑 Upload Salary Slip PDF(s)</button>
+                    </div>
+                    <label style="font-size:11px; color:var(--text2); display:flex; align-items:center; gap:5px; cursor:pointer">
+                      <input type="checkbox" class="tax-project-slips-cb" data-person="${escName}" ${prof.projectSlips !== false ? 'checked' : ''} />
+                      Project remaining ${slipsSummary.remainingMonths} mo
+                    </label>
+                  </div>
+                  <div style="font-size:12px; color:var(--text2); display:flex; gap:14px; flex-wrap:wrap">
+                    <span>YTD Gross: <strong>${fmt(slipsSummary.ytdGross)}</strong></span>
+                    <span>YTD TDS: <strong>${fmt(slipsSummary.ytdTDS)}</strong></span>
+                    <span>Used Annual: <strong>${fmt(slipsSummary.projectedGross)}</strong> (TDS: <strong>${fmt(slipsSummary.projectedTDS)}</strong>)</span>
+                  </div>
+                  <div style="max-height:190px; overflow-y:auto; border:1px solid var(--border); border-radius:8px">
+                    <table class="txn-table" style="font-size:12px">
+                      <thead><tr><th>Month</th><th style="text-align:right">Gross (₹)</th><th style="text-align:right">TDS (₹)</th></tr></thead>
+                      <tbody>
+                        ${fyMonths.map(m => {
+                          const row = monthlySlips[m] || {};
+                          return `<tr>
+                            <td><strong>${m}</strong></td>
+                            <td style="text-align:right"><input type="number" class="form-input tax-slip-input" data-person="${escName}" data-month="${m}" data-subfield="gross" value="${valOrEmpty(row.gross)}" placeholder="0" style="width:105px; text-align:right; padding:2px 6px; font-size:12px" /></td>
+                            <td style="text-align:right"><input type="number" class="form-input tax-slip-input" data-person="${escName}" data-month="${m}" data-subfield="tds" value="${valOrEmpty(row.tds)}" placeholder="0" style="width:90px; text-align:right; padding:2px 6px; font-size:12px" /></td>
+                          </tr>`;
+                        }).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Other / Bank FD TDS (₹)</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="otherTDS" value="${valOrEmpty(prof.otherTDS)}" placeholder="0" style="width:100%" />
+                  </div>
+                </div>` : `
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px">
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Gross Annual Salary</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="salaryIncome" value="${valOrEmpty(prof.salaryIncome)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Total TDS Deducted / Est.</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="tdsDeducted" value="${valOrEmpty(prof.tdsDeducted)}" placeholder="0" style="width:100%" />
+                  </div>
+                </div>`}
+
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0 8px; border-top:1px solid var(--border); padding-top:10px">
+                  <span style="font-size:12px; font-weight:600; color:var(--text2); text-transform:uppercase; letter-spacing:0.04em">Capital Gains, F&amp;O &amp; Deductions (₹)</span>
+                  <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
+                    <input type="file" class="tax-pnl-file" data-person="${escName}" accept=".xlsx,.xls,.csv" style="display:none" />
+                    <button type="button" class="btn btn-ghost btn-upload-tax-pnl" data-person="${escName}" style="padding:3px 9px; font-size:11px">📊 Zerodha Tax P&amp;L</button>
+                    <input type="file" class="dhan-pnl-file" data-person="${escName}" accept=".xlsx,.xls,.csv" style="display:none" />
+                    <button type="button" class="btn btn-ghost btn-upload-dhan-pnl" data-person="${escName}" style="padding:3px 9px; font-size:11px">📈 Dhan F&amp;O / Tax P&amp;L</button>
+                  </div>
+                </div>
+                ${prof.taxPnlFilename ? `<div style="font-size:11px; color:var(--text3); margin-bottom:4px">Zerodha: ${prof.taxPnlFilename}</div>` : ''}
+                ${prof.dhanPnlFilename ? `<div style="font-size:11px; color:var(--text3); margin-bottom:8px">Dhan: ${prof.dhanPnlFilename}</div>` : ''}
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">F&amp;O Net P&amp;L (Slab)</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="fnoPnL" value="${valOrEmpty(prof.fnoPnL)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stocks Realized STCG</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockSTCG" value="${valOrEmpty(prof.stockSTCG)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stocks Realized LTCG</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockLTCG" value="${valOrEmpty(prof.stockLTCG)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Stock Dividends</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="stockDividends" value="${valOrEmpty(prof.stockDividends)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">Other Income (Rent/Misc)</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="otherIncome" value="${valOrEmpty(prof.otherIncome)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">NPS 80CCD(2) / 1B</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deductionNPS" value="${valOrEmpty(prof.deductionNPS)}" placeholder="0" style="width:100%" />
+                  </div>
+                  ${isOld ? `
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">80C (Max ₹1.5L)</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deduction80C" value="${valOrEmpty(prof.deduction80C)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">80D Medical Insurance</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deduction80D" value="${valOrEmpty(prof.deduction80D)}" placeholder="0" style="width:100%" />
+                  </div>
+                  <div>
+                    <label style="display:block; font-size:11px; color:var(--text3); margin-bottom:4px">HRA / Home Loan 24(b)</label>
+                    <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="deductionOther" value="${valOrEmpty(prof.deductionOther)}" placeholder="0" style="width:100%" />
+                  </div>` : ''}
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Tax Computation & Quarterly Schedule -->
+            <div style="display:flex; flex-direction:column; gap:14px">
+              <div style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+                <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:10px; text-transform:uppercase; letter-spacing:0.04em">Tax Computation Breakdown</div>
+                <div style="display:grid; grid-template-columns:1fr auto; row-gap:6px; column-gap:12px; font-size:13px">
+                  <span style="color:var(--text3)">Taxable Normal Income (after ${fmt(res.totalDeductions)} ded.)</span><strong>${fmt(res.taxableNormal)}</strong>
+                  <span style="color:var(--text3)">Normal Slab Tax</span><span>${fmt(res.normalTax)}</span>
+                  <span style="color:var(--text3)">Equity STCG Tax (20% on ${fmt(Math.max(0, res.totalSTCG))})</span><span>${fmt(res.stcgTax)}</span>
+                  <span style="color:var(--text3)">Equity LTCG Tax (12.5% above ₹1.25L on ${fmt(res.taxableLTCG)})</span><span>${fmt(res.ltcgTax)}</span>
+                  <span style="color:var(--text3)">Surcharge + 4% Health &amp; Edu Cess</span><span>${fmt(res.surcharge + res.cess)}</span>
+                  <strong style="border-top:1px solid var(--border); padding-top:6px">Total Tax Liability</strong>
+                  <strong style="border-top:1px solid var(--border); padding-top:6px">${fmt(res.totalTaxLiability)}</strong>
+                </div>
+              </div>
+
+              <div class="table-wrap" style="background:var(--bg); border:1px solid var(--border); border-radius:10px; padding:14px">
+                <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:10px; text-transform:uppercase; letter-spacing:0.04em">Quarterly Advance Tax Schedule (Sec 211)</div>
+                <table class="txn-table">
+                  <thead>
+                    <tr>
+                      <th>Due Date</th>
+                      <th style="text-align:right">Cum %</th>
+                      <th style="text-align:right">Cum Target</th>
+                      <th style="text-align:right">Paid in Qtr (₹)</th>
+                      <th style="text-align:right">Balance Due</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${res.schedule.map(q => `
+                      <tr>
+                        <td><strong>${q.id}</strong> (${q.label})</td>
+                        <td style="text-align:right">${q.pct}%</td>
+                        <td style="text-align:right">${fmt(q.cumTarget)}</td>
+                        <td style="text-align:right">
+                          <input type="number" class="form-input tax-field-input" data-person="${escName}" data-field="advancePaid${q.id}" value="${valOrEmpty(prof[`advancePaid${q.id}`])}" placeholder="0" style="width:100px; text-align:right; padding:3px 6px; font-size:12px" />
+                        </td>
+                        <td style="text-align:right" class="${q.dueNow > 0 ? 'negative' : 'positive'}"><strong>${fmt(q.dueNow)}</strong></td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          ${res.auto.realizedEvents.length > 0 ? `
+          <details style="margin-top:14px; font-size:12px; color:var(--text3)">
+            <summary style="cursor:pointer; font-weight:600; color:var(--text2)">View ${res.auto.realizedEvents.length} Realized MF Redemption(s) in ${global.AdvanceTax.getFYLabel(selectedFY)}</summary>
+            <div class="table-wrap" style="margin-top:8px">
+              <table class="txn-table">
+                <thead><tr><th>Date</th><th>Scheme</th><th>Type</th><th style="text-align:right">Redemption</th><th style="text-align:right">FIFO Gain/Loss</th></tr></thead>
+                <tbody>
+                  ${res.auto.realizedEvents.map(ev => `
+                    <tr>
+                      <td>${fmtDate(ev.date)}</td>
+                      <td>${ev.schemeName}</td>
+                      <td>${ev.type}</td>
+                      <td style="text-align:right">${fmt(ev.amount)}</td>
+                      <td style="text-align:right" class="${ev.gain >= 0 ? 'positive' : 'negative'}">${ev.gain >= 0 ? '+' : ''}${fmt(ev.gain)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </details>` : ''}
+        </div>
+      `;
+    }).join('');
+  }
+
   function updateBackupReminder(isVisible) {
     const dot = document.getElementById('export-reminder-dot');
     if (dot) dot.style.display = isVisible ? 'block' : 'none';
@@ -2438,6 +2965,7 @@
     updateNPSViewState, renderNPSDashboard,
     renderNSCDashboard,
     renderStocksDashboard, updateStocksViewState,
-    renderSavingsDashboard, renderForeignEquitiesDashboard, renderEPFDashboard, openSavingsModal, closeSavingsModal, deleteSavings, getActiveSavingsType
+    renderSavingsDashboard, renderForeignEquitiesDashboard, renderEPFDashboard, openSavingsModal, closeSavingsModal, deleteSavings, getActiveSavingsType,
+    renderDebtsDashboard, renderTaxDashboard
   };
 })(window);

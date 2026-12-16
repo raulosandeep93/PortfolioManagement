@@ -4,6 +4,15 @@ All notable developments and architectural milestones for FolioSense.
 
 ---
 
+## 2026-12-15
+
+### Added
+- **Per-Person Advance Tax Planner (`js/tax.js`, `#screen-tax`)**:
+  - Added dedicated **Advance Tax** tab supporting **New Tax Regime** (default, FY 2025-26 / 2026-27 slabs + 87A up to ₹12L) and **Old Tax Regime** toggle per holder, plus age-group selection.
+  - Auto-pulls per-person **MF FIFO realized gains** (Equity STCG 20% u/s 111A, Equity LTCG 12.5% above ₹1.25L u/s 112A, Debt/Other slab gains), **MF dividends**, **Bank/FD/RD estimated interest**, and **NSC accrued interest** for the selected Financial Year.
+  - Provides editable per-person inputs for Salary, TDS deducted, Stocks/Foreign realized gains, Other Income, Deductions (`80CCD(2)/1B`, and `80C/80D/Other` in Old Regime), and quarterly Advance Tax challans paid (`Q1 15 Jun`, `Q2 15 Sep`, `Q3 15 Dec`, `Q4 15 Mar`) with live **Sec 208 / 211** balance-due calculations.
+  - Persisted in `foliosense_state` (`taxProfiles`, `selectedTaxFY`) and included in JSON backup export (`analysis.byPerson.<Name>.advanceTax`).
+
 ## 2026-12-14
 
 ### Changed
