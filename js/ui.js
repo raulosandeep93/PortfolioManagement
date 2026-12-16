@@ -1178,6 +1178,70 @@
     document.getElementById('panel-overlay').style.display = 'none';
   }
 
+  const SCREEN_GUIDES = {
+    overview: {
+      badge: 'Auto-aggregated + JSON Backup',
+      steps: 'This dashboard combines all uploaded tabs. Upload statements in Mutual Fund, Indian Stocks, Foreign Stocks, Bank Savings, NPS, NSC, EPF, or Debts — or click <strong>Import Backup</strong> (bottom-right) to restore a saved <code>.json</code> snapshot.'
+    },
+    goals: {
+      badge: 'Tag holdings to Goals',
+      steps: 'Tag funds/holdings with a Goal name in <strong>Mutual Fund</strong>, <strong>NPS</strong>, <strong>Bank Savings</strong>, or <strong>NSC</strong>, then click <strong>+ Add Goal</strong> (or edit Target / Years inline) to track progress and required monthly SIP.'
+    },
+    mf: {
+      badge: 'CAMS / KFintech / MFCentral Detailed CAS PDF',
+      steps: 'Download a <strong>Detailed CAS PDF</strong> (not Summary-only) from <strong>mfcentral.com</strong>, <strong>camsonline.com</strong>, or <strong>kfintech.com</strong> (PDF password is usually PAN in UPPERCASE). Upload via <strong>+ Add Statement</strong> or the drop zone, then tag the Holder name.'
+    },
+    'stocks-in': {
+      badge: 'Zerodha Console Holdings CSV / XLSX',
+      steps: 'Log into <strong>Zerodha Console</strong> (<code>console.zerodha.com</code>) → <strong>Portfolio → Holdings → Download CSV/XLSX</strong>, then upload here and tag the Holder name.'
+    },
+    'stocks-fn': {
+      badge: 'Barclays Shareworks / EquatePlus XLSX',
+      steps: 'Log into <strong>Barclays Shareworks / EquatePlus</strong> → <strong>Portfolio / Vesting Schedule → Export to Excel (<code>PortfolioDetails_*.xlsx</code>)</strong>, and upload here. Price &amp; GBP/INR FX are auto-read or editable.'
+    },
+    savings: {
+      badge: 'Manual Savings / FD / RD entries',
+      steps: 'Click <strong>+ Add Account / FD / RD</strong> to record your bank balances, fixed deposits, and recurring deposits with interest rates. Estimated annual interest is auto-pulled into <strong>Advance Tax</strong>.'
+    },
+    nps: {
+      badge: 'CRA NSDL Transaction Statement PDF',
+      steps: 'Log into <strong>CRA NSDL</strong> (<code>cra-nsdl.com</code>) → <strong>Transaction Statement → Download PDF</strong> (select full FY or inception-to-date for accurate invested amount &amp; XIRR), and upload here.'
+    },
+    nsc: {
+      badge: 'Manual India Post / Bank NSC entries',
+      steps: 'Add your <strong>NSC</strong> certificates manually with Purchase Date, Principal Amount, and Interest Rate (default 7.7%), and tag the Holder name. Accrued interest flows into <strong>Advance Tax</strong>.'
+    },
+    epf: {
+      badge: 'EPFO Member Passbook PDF',
+      steps: 'Log into <strong>EPFO Member Passbook</strong> (<code>passbook.epfindia.gov.in</code>) → <strong>Download Passbook PDF</strong>, and upload here. Pension share is automatically separated from withdrawable corpus.'
+    },
+    debts: {
+      badge: 'Manual Loan + Property Cost & Payment Log',
+      steps: 'Click <strong>+ Add Loan / Debt</strong> to enter Sanctioned Amount, Outstanding, Rate, and Tenure. Use <strong>Property Cost &amp; Payment Tracker</strong> below for Agreement Value, Stamp Duty, Registration, GST &amp; Legal, and the simulator to model extra EMIs.'
+    },
+    tax: {
+      badge: 'Tax Forecast · Payslips · Zerodha / Dhan P&L',
+      steps: 'Click <strong>+ Add Statement</strong> (top-right) or expand <strong>Tax Inputs &amp; Uploaded Docs</strong> below to upload: <strong>Organization Tax Forecast</strong> (PDF/XLSX/CSV), <strong>Monthly Salary Slips</strong> (PDF), <strong>Zerodha Tax P&amp;L</strong> (<code>Console → Reports → Tax P&amp;L</code>), or <strong>Dhan F&amp;O P&amp;L</strong> (XLSX/CSV).'
+    }
+  };
+
+  function renderPageGuide(id) {
+    const wrap = document.getElementById('page-guide-wrap');
+    const summary = document.getElementById('page-guide-summary');
+    const body = document.getElementById('page-guide-body');
+    const details = document.getElementById('page-guide-details');
+    if (!wrap || !summary || !body) return;
+    const guide = SCREEN_GUIDES[id];
+    if (!guide) {
+      wrap.style.display = 'none';
+      return;
+    }
+    wrap.style.display = '';
+    if (details) details.open = false;
+    summary.innerHTML = `<span>ℹ️ Where to get data for this section</span><span style="font-size:11px; font-weight:500; color:var(--text3)">${guide.badge} ▾</span>`;
+    body.innerHTML = guide.steps;
+  }
+
   function setScreen(id) {
     try {
       // 1. Hide all screens
@@ -1223,7 +1287,8 @@
       const impBtn = document.getElementById('nav-import-btn');
       const navTabs = document.getElementById('nav-person-tabs');
 
-      const showAdd = (id === 'mf' && hasMF) || (id === 'nps' && hasNPS) || (id === 'stocks-in' && hasStocks);
+      const showAdd = (id === 'mf' && hasMF) || (id === 'nps' && hasNPS) || (id === 'stocks-in' && hasStocks) || id === 'tax';
+      renderPageGuide(id);
 
       if (addBtn) addBtn.style.display = showAdd ? '' : 'none';
       if (navTabs) navTabs.style.display = (id === 'mf' && hasMF) ? 'flex' : 'none';

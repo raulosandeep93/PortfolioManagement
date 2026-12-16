@@ -15,6 +15,7 @@
     if (typeof val === 'number') return isNaN(val) ? 0 : val;
     if (!val) return 0;
     const s = String(val).trim();
+    if (!/^[-(\[]?\s*(?:₹|Rs\.?|INR)?\s*[\d,]+(?:\.\d+)?\s*[\)\]]?$/i.test(s)) return 0;
     const neg = /^\(.*\)$/.test(s) || s.startsWith('-');
     const n = parseFloat(s.replace(/[^0-9.]/g, ''));
     return isNaN(n) ? 0 : (neg ? -n : n);
@@ -87,14 +88,17 @@
     let stockSTCG = 0;
     let stockLTCG = 0;
     let stockDividends = 0;
+    let fnoPnL = 0;
     let summaryFound = false;
 
     for (const sheetName of wb.SheetNames) {
       const rows = sheetToRows(wb.Sheets[sheetName]);
+      const isFnoSheet = /^(f&o|fno|commodity|currency)$/i.test(sheetName.trim());
       for (const row of rows) {
         const cells = row.map(c => String(c ?? '').trim()).filter(Boolean);
         if (cells.length === 0) continue;
         const rowText = cells.join(' ');
+        if (/from\s+\d{4}-\d{2}-\d{2}/i.test(rowText)) continue;
 
         // Summary labels in Zerodha Tax P&L
         if (/short[\s\-]*term(?:\s*capital\s*gain|\s*profit|\s*p&l)?/i.test(rowText) && !/period/i.test(rowText)) {
@@ -109,10 +113,16 @@
             stockLTCG = nums[nums.length - 1];
             summaryFound = true;
           }
-        } else if (/total\s+dividend|equity\s+dividend/i.test(rowText)) {
+        } else if (/total\s+dividend(?:\s+amount)?|equity\s+dividend/i.test(rowText)) {
           const nums = row.map(cleanNum).filter(n => n !== 0);
           if (nums.length > 0 && stockDividends === 0) {
             stockDividends = Math.abs(nums[nums.length - 1]);
+          }
+        } else if (isFnoSheet && /(?:options|futures)\s+realized\s+profit/i.test(rowText)) {
+          const nums = row.map(cleanNum).filter(n => n !== 0);
+          if (nums.length > 0) {
+            fnoPnL += nums[nums.length - 1];
+            summaryFound = true;
           }
         }
       }
@@ -166,6 +176,7 @@
       stockSTCG: Math.round(stockSTCG),
       stockLTCG: Math.round(stockLTCG),
       stockDividends: Math.round(stockDividends),
+      fnoPnL: Math.round(fnoPnL),
       filename: file.name,
       summaryFound
     };

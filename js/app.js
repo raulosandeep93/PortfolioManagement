@@ -141,6 +141,15 @@
         ? parsed.standaloneProperty
         : { id: 'standalone', propertyCosts: {}, payments: [] };
       state.taxProfiles = (parsed.taxProfiles && typeof parsed.taxProfiles === 'object') ? parsed.taxProfiles : {};
+      // Sanitize any date-concatenated stockDividends from older Zerodha Tax P&L title-row bug
+      Object.values(state.taxProfiles).forEach(fyObj => {
+        if (!fyObj || typeof fyObj !== 'object') return;
+        Object.values(fyObj).forEach(prof => {
+          if (prof && typeof prof === 'object' && (parseFloat(prof.stockDividends) || 0) > 1e11) {
+            prof.stockDividends = 0;
+          }
+        });
+      });
       state.selectedTaxFY = parsed.selectedTaxFY || null;
 
       // Robust goal metadata merge: preserves custom values (targetAmount > 0)
@@ -1467,10 +1476,11 @@
                             loadedCount++;
                         } else {
                             const z = await global.TaxParsers.parseZerodhaTaxPnL(file);
-                            if (z.stockSTCG !== 0 || z.stockLTCG !== 0 || z.stockDividends > 0) {
+                            if (z.stockSTCG !== 0 || z.stockLTCG !== 0 || z.stockDividends > 0 || z.fnoPnL !== 0) {
                                 prof.stockSTCG = z.stockSTCG;
                                 prof.stockLTCG = z.stockLTCG;
                                 if (z.stockDividends > 0) prof.stockDividends = z.stockDividends;
+                                if (z.fnoPnL !== 0) prof.fnoPnL = z.fnoPnL;
                                 prof.taxPnlFilename = z.filename;
                                 loadedCount++;
                             } else {
@@ -1698,6 +1708,7 @@
                     prof.stockSTCG = parsed.stockSTCG;
                     prof.stockLTCG = parsed.stockLTCG;
                     if (parsed.stockDividends > 0) prof.stockDividends = parsed.stockDividends;
+                    if (parsed.fnoPnL !== 0) prof.fnoPnL = parsed.fnoPnL;
                     prof.taxPnlFilename = parsed.filename;
                     state.isDirtySinceExport = true;
                     saveState();
