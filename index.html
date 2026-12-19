@@ -216,6 +216,7 @@
         <div class="table-header-row">
           <h2 class="table-heading">Holdings</h2>
           <div class="table-controls">
+            <button type="button" class="btn btn-ghost" id="btn-refresh-mf-navs" title="Fetch latest AMFI NAVs" style="padding:5px 10px; font-size:12px">🔄 Refresh Live NAVs</button>
             <div class="search-wrap"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg><input type="text" id="table-search" placeholder="Search fund…" /></div>
             <select id="table-filter-cat" class="filter-select"><option value="">All Categories</option><option value="EQUITY">Equity</option><option value="DEBT">Debt</option><option value="HYBRID">Hybrid</option><option value="OTHER">Other</option></select>
             <select id="table-filter-person" class="filter-select" style="display:none"><option value="">All Persons</option></select>
@@ -324,10 +325,15 @@
             <input type="text" id="stocks-global-goal" class="pill-input" placeholder="e.g. Long Term Wealth" style="color: #60a5fa" />
           </div>
         </div>
-        <button class="btn btn-primary" id="stocks-in-add-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-          Add Holdings
-        </button>
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+          <button type="button" class="btn btn-ghost" id="btn-refresh-stocks-in" title="Fetch live NSE prices">
+            🔄 Refresh Live Prices
+          </button>
+          <button class="btn btn-primary" id="stocks-in-add-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            Add Holdings
+          </button>
+        </div>
       </div>
 
       <div class="summary-row" id="stocks-summary-cards">
@@ -663,7 +669,10 @@
                     <button type="button" class="btn btn-ghost" id="btn-barclays-bulk-holder" style="padding:3px 10px; font-size:12px; height:28px">Apply to All</button>
                 </div>
             </div>
-            <div style="display:flex; gap:12px">
+            <div style="display:flex; gap:12px; flex-wrap:wrap">
+                <button type="button" class="btn btn-nps-ghost" id="btn-refresh-barclays" title="Fetch live BARC.L price & GBP/INR FX">
+                    🔄 Refresh Live Price &amp; FX
+                </button>
                 <input type="file" id="barclays-file-input" accept=".pdf,.xlsx,.xls,.csv" style="display:none" />
                 <button class="btn btn-nps-ghost" id="btn-upload-barclays">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>

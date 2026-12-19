@@ -194,5 +194,147 @@
     }
   }
 
-  global.NavFetch = { fetchOne, fetchAll, searchAmfiCode, fetchReturns };
+  /* ── Live GBP -> INR FX Rate ──────────────────────────────── */
+  async function fetchGbpInrRate() {
+    try {
+      const res = await withTimeout(fetch('https://open.er-api.com/v6/latest/GBP'), TIMEOUT);
+      if (res.ok) {
+        const json = await res.json();
+        const rate = parseFloat(json?.rates?.INR);
+        if (rate > 10) return { rate, date: json.time_last_update_utc || '', source: 'open.er-api.com' };
+      }
+    } catch (_) {}
+
+    try {
+      const res = await withTimeout(fetch('https://api.frankfurter.dev/v1/latest?base=GBP&symbols=INR'), TIMEOUT);
+      if (res.ok) {
+        const json = await res.json();
+        const rate = parseFloat(json?.rates?.INR);
+        if (rate > 10) return { rate, date: json.date || '', source: 'frankfurter.dev' };
+      }
+    } catch (_) {}
+
+    return null;
+  }
+
+  /* ── Live Barclays PLC (BARC.L) Quote in GBP ──────────────── */
+  async function fetchBarclaysQuote() {
+    try {
+      const url = 'https://r.jina.ai/https://www.hl.co.uk/shares/shares-search-results/b/barclays-plc-ordinary-25p-3134865';
+      const res = await withTimeout(fetch(url), TIMEOUT);
+      if (!res.ok) return null;
+      const text = await res.text();
+      // HL quotes UK shares in pence, e.g. "Sell 401.75p" / "Buy 401.85p" / "Previous close 397.20p"
+      const sellM = text.match(/Sell\s+([\d,]+(?:\.\d+)?)p/i);
+      const buyM = text.match(/Buy\s+([\d,]+(?:\.\d+)?)p/i);
+      const prevM = text.match(/Previous\s+close\s+([\d,]+(?:\.\d+)?)p/i);
+      const rawPence = sellM?.[1] || buyM?.[1] || prevM?.[1];
+      if (!rawPence) return null;
+      const pence = parseFloat(rawPence.replace(/,/g, ''));
+      if (!pence || isNaN(pence)) return null;
+      return { priceGBP: pence / 100, pence, source: 'HL/LSE' };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /* ── Live Indian Stocks (NSE) via Moneycontrol ────────────── */
+  const SCID_STORAGE_KEY = 'folio_stock_scid_map';
+  const stockPriceCache = Object.create(null);
+
+  function loadScIdCache() {
+    try {
+      if (typeof localStorage === 'undefined') return {};
+      return JSON.parse(localStorage.getItem(SCID_STORAGE_KEY) || '{}') || {};
+    } catch (_) { return {}; }
+  }
+
+  function saveScIdCache(map) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(SCID_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  async function resolveMoneycontrolId(symbol, scIdCache) {
+    const cleanSym = String(symbol || '').trim().toUpperCase().replace(/-(?:EQ|BE|BZ|SM|ST)$/i, '').replace(/#$/, '');
+    if (!cleanSym) return null;
+    if (scIdCache[cleanSym]) return scIdCache[cleanSym];
+
+    try {
+      const url = `https://www.moneycontrol.com/mccode/common/autosuggestion_solr.php?classic=true&query=${encodeURIComponent(cleanSym)}&type=1&format=json`;
+      const res = await withTimeout(fetch(url), TIMEOUT);
+      if (!res.ok) return null;
+      const list = await res.json();
+      if (!Array.isArray(list) || list.length === 0) return null;
+
+      // Prefer exact NSE symbol match inside pdt_dis_nm (e.g. "<span>INE..., JSWSTEEL, 500228</span>")
+      const exactRe = new RegExp(`(?:^|[,\\s>])${cleanSym.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[,\\s<]|$)`, 'i');
+      const match = list.find(item => item.sc_id && exactRe.test(item.pdt_dis_nm || '')) || list.find(item => item.sc_id);
+      if (!match?.sc_id) return null;
+
+      scIdCache[cleanSym] = match.sc_id;
+      return match.sc_id;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchIndianStockPrice(symbol, scIdCache) {
+    const cleanSym = String(symbol || '').trim().toUpperCase().replace(/-(?:EQ|BE|BZ|SM|ST)$/i, '').replace(/#$/, '');
+    if (!cleanSym) return null;
+    if (stockPriceCache[cleanSym]) return stockPriceCache[cleanSym];
+
+    const cache = scIdCache || loadScIdCache();
+    const scId = await resolveMoneycontrolId(cleanSym, cache);
+    if (!scId) return null;
+
+    try {
+      const res = await withTimeout(fetch(`https://priceapi.moneycontrol.com/pricefeed/nse/equitycash/${encodeURIComponent(scId)}`), TIMEOUT);
+      if (!res.ok) return null;
+      const json = await res.json();
+      const price = parseFloat(json?.data?.pricecurrent);
+      if (!price || isNaN(price)) return null;
+      const prevClose = parseFloat(json?.data?.priceprevclose) || 0;
+      const entry = { price, prevClose, lastupd: json?.data?.lastupd || '', scId };
+      stockPriceCache[cleanSym] = entry;
+      return entry;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function fetchAllIndianStocks(symbols, onProgress) {
+    const unique = [...new Set((symbols || []).map(s => String(s || '').trim()).filter(Boolean))];
+    const results = {};
+    if (unique.length === 0) return results;
+
+    const scIdCache = loadScIdCache();
+    const CONCURRENCY = 5;
+    let done = 0;
+
+    for (let i = 0; i < unique.length; i += CONCURRENCY) {
+      const batch = unique.slice(i, i + CONCURRENCY);
+      await Promise.allSettled(batch.map(async sym => {
+        const quote = await fetchIndianStockPrice(sym, scIdCache);
+        if (quote) results[sym] = quote;
+        done++;
+        if (onProgress) onProgress(done, unique.length);
+      }));
+    }
+
+    saveScIdCache(scIdCache);
+    return results;
+  }
+
+  global.NavFetch = {
+    fetchOne,
+    fetchAll,
+    searchAmfiCode,
+    fetchReturns,
+    fetchGbpInrRate,
+    fetchBarclaysQuote,
+    fetchIndianStockPrice,
+    fetchAllIndianStocks
+  };
 })(window);

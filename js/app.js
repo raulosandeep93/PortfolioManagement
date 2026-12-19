@@ -858,6 +858,125 @@
         });
     }
 
+    async function refreshLiveBarclays(showToast) {
+      if (!global.NavFetch?.fetchBarclaysQuote && !global.NavFetch?.fetchGbpInrRate) return;
+      const barc = state.foreignEquities?.barclays;
+      if (!barc) return;
+      try {
+        const [qRes, fxRes] = await Promise.allSettled([
+          global.NavFetch.fetchBarclaysQuote(),
+          global.NavFetch.fetchGbpInrRate()
+        ]);
+        let updated = false;
+        const quote = qRes.status === 'fulfilled' ? qRes.value : null;
+        const fx = fxRes.status === 'fulfilled' ? fxRes.value : null;
+        if (quote && quote.priceGBP > 0) {
+          barc.marketPriceGBP = quote.priceGBP;
+          updated = true;
+        }
+        if (fx && fx.rate > 10) {
+          barc.gbpInrRate = fx.rate;
+          updated = true;
+        }
+        if (updated) {
+          saveState();
+          refreshDashboard();
+          if (showToast) {
+            UI.toast('success', 'Barclays Live Updated', `BARC: £${(barc.marketPriceGBP || 0).toFixed(4)} · FX: ₹${(barc.gbpInrRate || 0).toFixed(2)}`);
+          }
+        } else if (showToast) {
+          UI.toast('warning', 'Live Fetch Unavailable', 'Could not fetch live BARC.L price or GBP/INR rate right now.');
+        }
+      } catch (err) {
+        console.warn('Barclays live refresh failed:', err);
+        if (showToast) UI.toast('error', 'Refresh Failed', 'Could not fetch live Barclays price/FX.');
+      }
+    }
+    setClick('btn-refresh-barclays', () => refreshLiveBarclays(true));
+
+    async function refreshLiveIndianStocks(showToast) {
+      if (!global.NavFetch?.fetchAllIndianStocks || !state.stocksPortfolios?.length) return;
+      const symbols = [];
+      state.stocksPortfolios.forEach(p => {
+        (p.holdings || []).forEach(h => { if (h.instrument) symbols.push(h.instrument); });
+      });
+      if (symbols.length === 0) return;
+
+      try {
+        const quotes = await global.NavFetch.fetchAllIndianStocks(symbols);
+        let updatedCount = 0;
+        state.stocksPortfolios.forEach(p => {
+          let totInv = 0, totCur = 0, totPnL = 0;
+          (p.holdings || []).forEach(h => {
+            const q = quotes[h.instrument];
+            if (q && q.price > 0) {
+              h.ltp = q.price;
+              h.currentValue = (parseFloat(h.qty) || 0) * q.price;
+              h.pnl = h.currentValue - (parseFloat(h.invested) || 0);
+              h.netChangePct = (parseFloat(h.invested) || 0) > 0 ? (h.pnl / h.invested) * 100 : 0;
+              if (q.prevClose > 0) {
+                h.dayChangePct = ((q.price - q.prevClose) / q.prevClose) * 100;
+              }
+              updatedCount++;
+            }
+            totInv += parseFloat(h.invested) || 0;
+            totCur += parseFloat(h.currentValue) || 0;
+            totPnL += parseFloat(h.pnl) || 0;
+          });
+          p._summary = { totalInvested: totInv, totalCurrentValue: totCur, totalPnL: totPnL };
+        });
+
+        if (updatedCount > 0) {
+          saveState();
+          refreshDashboard();
+          if (showToast) UI.toast('success', 'Live Prices Updated', `Refreshed ${updatedCount} stock holding(s).`);
+        } else if (showToast) {
+          UI.toast('warning', 'No Live Quotes', 'Could not fetch live prices for your stock symbols.');
+        }
+      } catch (err) {
+        console.warn('Indian stocks live refresh failed:', err);
+        if (showToast) UI.toast('error', 'Refresh Failed', 'Could not fetch live Indian stock prices.');
+      }
+    }
+    async function refreshLiveMFNavs(showToast) {
+      if (!state.portfolios || state.portfolios.length === 0) return;
+      try {
+        const rows = UI.buildRows(state.portfolios);
+        const map = await NavFetch.fetchAll(rows);
+        const updatedCount = Object.keys(map || {}).length;
+        state.liveNavMap = { ...(state.liveNavMap || {}), ...(map || {}) };
+        persistResolvedAmfiCodes(rows);
+        saveState();
+        refreshDashboard();
+        if (showToast) {
+          UI.toast(
+            updatedCount > 0 ? 'success' : 'warning',
+            updatedCount > 0 ? 'Live NAVs Updated' : 'No NAVs Updated',
+            updatedCount > 0 ? `Refreshed latest NAV for ${updatedCount} Mutual Fund(s).` : 'Could not fetch live NAVs right now.'
+          );
+        }
+
+        // Background fetch fund histories for Advice
+        const amfiCodes = [...new Set(rows.map(r => r.amfiCode).filter(Boolean))];
+        const CONCURRENCY = 3;
+        for (let i = 0; i < amfiCodes.length; i += CONCURRENCY) {
+          const batch = amfiCodes.slice(i, i + CONCURRENCY);
+          await Promise.allSettled(batch.map(async code => {
+            if (state.fundReturnsMap[code]) return;
+            const ret = await NavFetch.fetchReturns(code);
+            if (ret) state.fundReturnsMap[code] = ret;
+          }));
+          refreshDashboard();
+        }
+      } catch (err) {
+        console.error('NAV Refresh Error:', err);
+        if (showToast) UI.toast('error', 'NAV Refresh Failed', 'Could not fetch latest MF NAVs.');
+      }
+    }
+    setClick('btn-refresh-mf-navs', () => refreshLiveMFNavs(true));
+
+    setClick('btn-refresh-stocks-in', () => refreshLiveIndianStocks(true));
+
     // Goals
     setClick('btn-manage-goals', () => {
       UI.openGoalManager(() => {
@@ -2275,30 +2394,15 @@
 
       // Auto NAV refresh
       if (state.portfolios.length > 0) {
-        const rows = UI.buildRows(state.portfolios);
-        NavFetch.fetchAll(rows).then(async map => {
-          state.liveNavMap = map;
+        refreshLiveMFNavs(false);
+      }
 
-          // PERSIST resolved AMFI codes back to state.portfolios
-          persistResolvedAmfiCodes(rows);
-
-          refreshDashboard();
-
-          // Background fetch fund histories for Advice
-          const amfiCodes = [...new Set(rows.map(r => r.amfiCode).filter(Boolean))];
-          const CONCURRENCY = 3;
-          for (let i = 0; i < amfiCodes.length; i += CONCURRENCY) {
-            const batch = amfiCodes.slice(i, i + CONCURRENCY);
-            await Promise.allSettled(batch.map(async code => {
-              if (state.fundReturnsMap[code]) return;
-              const ret = await NavFetch.fetchReturns(code);
-              if (ret) state.fundReturnsMap[code] = ret;
-            }));
-            refreshDashboard(); // Refresh after each batch
-          }
-        }).catch(err => {
-          console.error('NAV Refresh Error:', err);
-        });
+      // Auto live refresh for Indian Stocks & Barclays (GBP/INR + BARC.L)
+      if (state.stocksPortfolios && state.stocksPortfolios.length > 0) {
+        refreshLiveIndianStocks(false);
+      }
+      if (state.foreignEquities?.barclays?.grants?.length > 0) {
+        refreshLiveBarclays(false);
       }
     } catch (err) {
       console.error('FolioSense Init Error:', err);
