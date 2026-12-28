@@ -34,7 +34,7 @@ flowchart TD
 
 ## Frontend Architecture
 
-- **UI Shell**: Multi-screen tabbed interface in [`index.html`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/index.html) controlled via screen IDs:
+- **UI Shell**: Multi-screen tabbed interface in [`index.html`](../../index.html) controlled via screen IDs:
   - `overview`: Portfolio net worth summary, asset allocation cards, goals summary, top holdings.
   - `goals`: Financial goal mapping, target values, completion progress, scheme assignment.
   - `mf`: Mutual fund portfolio tables, folio breakdowns, XIRR, 1Y/3Y benchmark returns, AMFI live values.
@@ -44,7 +44,7 @@ flowchart TD
   - `nps`: National Pension System summary and scheme holdings.
   - `nsc`: National Savings Certificate holdings.
   - `epf`: EPFO passbook details, employee/employer contributions, and pension balances.
-- **Styling**: Pure CSS in [`style.css`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/style.css) with CSS custom properties (`--bg`, `--card`, `--green`, `--text`, etc.) supporting instant Dark/Light mode switching via `[data-theme='light']`.
+- **Styling**: Pure CSS in [`style.css`](../../style.css) with CSS custom properties (`--bg`, `--card`, `--green`, `--text`, etc.) supporting instant Dark/Light mode switching via `[data-theme='light']`.
 - **Chart Visualizations**: Rendered using Chart.js onto HTML5 `<canvas>` elements.
 
 ---

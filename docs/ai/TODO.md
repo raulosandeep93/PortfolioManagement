@@ -5,7 +5,7 @@ Tasks and gaps verified directly from repository inspection, architecture gaps, 
 ---
 
 ## High Priority
-- [ ] **Add `.gitignore`**: Currently missing from the repository root; required to avoid committing operating system metadata (`.DS_Store`, `Thumbs.db`), editor temporary files, or local test files.
+- [x] **Add `.gitignore`**: Added `.gitignore` (alongside `.gitattributes` and `.editorconfig`) for cross-platform Windows/Ubuntu development.
 - [ ] **Demat CAS ISIN Resolution Edge Cases**: Improve fallback search reliability in `js/navfetch.js` when demat CAS scheme names contain non-standard abbreviations or extra spaces that cause `api.mfapi.in` search to return empty lists.
 
 ---

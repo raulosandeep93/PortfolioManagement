@@ -1,7 +1,7 @@
 # Current State — FolioSense
 
 ## Last Updated
-2026-11-13
+2026-12-28
 
 ---
 
@@ -11,6 +11,11 @@ FolioSense is fully functional as a client-side multi-asset personal finance tra
 ---
 
 ## Recently Completed
+- **Cross-Platform Workspace Setup (Ubuntu & Windows)**:
+  - Added `.gitattributes` (`eol=lf` for source/docs, `eol=crlf` for Windows scripts, `binary` for assets) and `.editorconfig` for consistent UTF-8/LF/2-space formatting across Ubuntu and Windows.
+  - Added `.gitignore` covering OS metadata (`Thumbs.db`, `Desktop.ini`, `.DS_Store`), `node_modules/`, logs, and `.env*` files.
+  - Configured `.vscode/settings.json` (`files.eol: "\n"`, `editor.tabSize: 2`) and aligned `.vscode/launch.json` URL to `http://localhost:3000` (matching `package.json`).
+  - Replaced hardcoded Ubuntu `file:///home/anisha/...` links in `AGENTS.md`, `.agents/rules/coding.md`, and `docs/ai/*.md` with portable relative markdown links.
 - **Manual Holder Tagging for MF & NPS (removes auto-detect from parsed docs)**:
   - Added "Uploaded Statements" table under the MF holdings view (`#mf-statements-section`, `#mf-statements-tbody`) with one row per uploaded CAS portfolio, showing filename, an inline holder input, active scheme count, invested, current value, and a 🗑️ delete button.
   - Added per-portfolio holder input inside each NPS portfolio block in `#nps-tiers-container`. Each NPS statement now shows its filename + a "Tag holder..." input at the top of its tier cards.
@@ -56,10 +61,10 @@ FolioSense is fully functional as a client-side multi-asset personal finance tra
 ---
 
 ## Recently Modified Areas
-- [`js/app.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js) — Goal tracking, bank savings handling, stock deduplication, backup exports.
-- [`js/ui.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/ui.js) — Goal screen rendering, deposit modals, stock tables.
-- [`index.html`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/index.html) — Goal and screen container sections.
-- [`style.css`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/style.css) — Screen layout styling and theme variables.
+- [`js/app.js`](../../js/app.js) — Goal tracking, bank savings handling, stock deduplication, backup exports.
+- [`js/ui.js`](../../js/ui.js) — Goal screen rendering, deposit modals, stock tables.
+- [`index.html`](../../index.html) — Goal and screen container sections.
+- [`style.css`](../../style.css) — Screen layout styling and theme variables.
 
 ---
 

@@ -19,7 +19,7 @@ Do not:
 - Send statement files, parsed portfolio records, or personal identifying data to any remote server or third-party service.
 
 Source:
-[`index.html`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/index.html) line 7, [`js/app.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js)
+[`index.html`](../../index.html) line 7, [`js/app.js`](../../js/app.js)
 
 ---
 
@@ -41,7 +41,7 @@ Do not:
 - Re-implement transaction-based reconstruction for NPS invested/current value calculations.
 
 Source:
-[`js/nps-parser.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/nps-parser.js) lines 1–14; commit `b6de35a` ("Final changes").
+[`js/parsers/nps-parser.js`](../../js/parsers/nps-parser.js) lines 1–14; commit `b6de35a` ("Final changes").
 
 ---
 
@@ -64,7 +64,7 @@ Do not:
 - Replace content-based fingerprinting with filename-only uniqueness checks.
 
 Source:
-[`js/app.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js) `holdingsFingerprint()`; commit `46be978` ("Update logic for Indian Stocks").
+[`js/app.js`](../../js/app.js) `holdingsFingerprint()`; commit `46be978` ("Update logic for Indian Stocks").
 
 ---
 
@@ -87,7 +87,7 @@ Do not:
 - Remove individual storage keys without verifying both `ui.js` and `app.js` read/write parity.
 
 Source:
-[`js/app.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js) `saveState()` and `loadState()`.
+[`js/app.js`](../../js/app.js) `saveState()` and `loadState()`.
 
 ---
 
@@ -110,4 +110,4 @@ Do not:
 - Fire unthrottled parallel HTTP requests for hundreds of AMFI codes simultaneously.
 
 Source:
-[`js/navfetch.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/navfetch.js) lines 10, 1227–1238; [`js/app.js`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/js/app.js).
+[`js/engines/navfetch.js`](../../js/engines/navfetch.js) lines 10, 1227–1238; [`js/app.js`](../../js/app.js).

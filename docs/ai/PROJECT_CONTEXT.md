@@ -73,7 +73,7 @@ FolioSense operates as a single-page application (SPA) with a unidirectional dat
   ```
 - **Build**: No build step. The application is served as static files directly.
 - **Lint / Format**: None configured. Adhere to existing code conventions.
-- **Test**: Manual browser verification (see [`docs/ai/TODO.md`](file:///home/anisha/Desktop/Sandeep/PortfolioManagement/docs/ai/TODO.md) regarding automated test runners).
+- **Test**: Manual browser verification and `npm test` (see [`docs/ai/TODO.md`](TODO.md) for remaining test coverage items).
 
 ---
 

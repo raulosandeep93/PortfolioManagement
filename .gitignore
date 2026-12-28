@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+.env.*
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+tmp/
+temp/
+
+# OS metadata (Windows, macOS, Linux)
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*.lnk
+.DS_Store
+.AppleDouble
+.LSOverride
+*~
+.directory
+
+# Editor & IDE local state
+.vscode/*.log
+.idea/
+*.swp
+*.swo
