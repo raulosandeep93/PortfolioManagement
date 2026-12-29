@@ -33,14 +33,14 @@
 
   // Ordered by specificity: Transfers, CC Bills, and Investments checked before consumption
   const BUILTIN_RULES = [
-    { category: 'Credit Card Bill', keywords: ['cred ', 'cred.club', 'billpay', 'cc payment', 'credit card', 'amex payment', 'scapia', 'autopay cc', 'card bill', 'sbi card', 'hdfc card', 'icici card', 'indusind card'] },
-    { category: 'Investment / SIP', keywords: ['iccl', 'indian clearing', 'clearing corp', 'zerodha', 'groww', 'kuvera', 'coin by zerodha', 'mutual fund', 'sip ', 'cams', 'kfintech', 'nps', 'ppf', 'nsc', 'bse star', 'nse'] },
-    { category: 'Self / Family Transfer', keywords: ['self transfer', 'own account', 'internal transfer', 'sandeep raulo', 'anisha raulo'] },
-    { category: 'Grocery & Vegetables', keywords: ['blinkit', 'zepto', 'instamart', 'bigbasket', 'bbnow', 'dmart', 'd-mart', 'reliance fresh', 'smart bazaar', 'more retail', 'spar', 'vegetable', 'sabzi', 'fruits', 'milk', 'dairy', 'amul', 'nandini', 'nature basket', 'jiomart', 'kirana', 'grocery', 'supermarket'] },
-    { category: 'Medicines & Health', keywords: ['apollo', 'pharmeasy', '1mg', 'tata 1mg', 'netmeds', 'medplus', 'pharmacy', 'chemist', 'medical', 'medicine', 'hospital', 'clinic', 'diagnostic', 'lal path', 'thyrocare', 'dental', 'doctor', 'health'] },
-    { category: 'Dining & Food', keywords: ['swiggy', 'zomato', 'eatsure', 'starbucks', 'mcdonald', 'kfc', 'domino', 'pizza', 'burger', 'cafe', 'coffee', 'bakery', 'restaurant', 'biryani', 'hotel', 'barbeque', 'chai', 'chaayos', 'third wave'] },
-    { category: 'Utilities & Bills', keywords: ['bescom', 'electricity', 'power', 'water bill', 'bwssb', 'indane', 'hp gas', 'bharatgas', 'piped gas', 'airtel', 'jio', 'vodafone', 'vi ', 'act fibernet', 'broadband', 'wifi', 'dth', 'tata play', 'recharge', 'billdesk', 'razorpay utilities'] },
-    { category: 'Travel & Fuel', keywords: ['uber', 'ola', 'rapido', 'namma yatri', 'metro', 'bmrc', 'irctc', 'indigo', 'air india', 'vistara', 'akasa', 'makemytrip', 'goibibo', 'cleartrip', 'redbus', 'petrol', 'diesel', 'fuel', 'hpcl', 'bpcl', 'iocl', 'indian oil', 'shell', 'fastag', 'toll', 'parking'] },
+    { category: 'Credit Card Bill', keywords: ['cred ', 'cred.club', 'billpay', 'cc payment', 'credit card', 'amex', 'american e', 'excc@', 'scapia', 'autopay cc', 'card bill', 'sbi card', 'hdfc card', 'icici card', 'indusind card'] },
+    { category: 'Investment / SIP', keywords: ['iccl', 'indian clearing', 'clearing corp', 'bse clearing', 'zerodha', 'groww', 'kuvera', 'coin by zerodha', 'raise securities', 'dhan', 'mutual fund', 'sip ', 'cams', 'kfintech', 'nps', 'ppf', 'nsc', 'bse star', 'nse'] },
+    { category: 'Self / Family Transfer', keywords: ['self transfer', 'own account', 'internal transfer', 'sandeep raulo', 'sandeep bhimo', 'sandeep bh/', 'anisha raulo', 'anisha r/', 'anisharaul'] },
+    { category: 'Grocery & Vegetables', keywords: ['blinkit', 'zepto', 'instamart', 'bigbasket', 'bbnow', 'dmart', 'd-mart', 'reliance fresh', 'smart bazaar', 'more retail', 'spar', 'veget', 'vegitable', 'veggies', 'sabzi', 'fruit', 'milk', 'dairy', 'amul', 'nandini', 'nature basket', 'jiomart', 'kirana', 'grocery', 'supermarket', 'fish', 'meat', 'chicken'] },
+    { category: 'Medicines & Health', keywords: ['apollo', 'pharmeasy', '1mg', 'tata 1mg', 'netmeds', 'medplus', 'pharmacy', 'chemist', 'medical', 'medicine', 'hospital', 'clinic', 'diagnostic', 'pathology', 'pathlogy', 'lal path', 'thyrocare', 'dental', 'doctor', 'health'] },
+    { category: 'Dining & Food', keywords: ['swiggy', 'zomato', 'eatsure', 'starbucks', 'mcdonald', 'kfc', 'domino', 'pizza', 'burger', 'cafe', 'coffee', 'bakery', 'sweets', 'snacks', 'chaha', 'food plaza', 'restaurant', 'biryani', 'briyani', 'hotel', 'barbeque', 'chai', 'chaayos', 'third wave', '/lunch/', '/dinner/', '/tea/', '/breakfast/'] },
+    { category: 'Utilities & Bills', keywords: ['bescom', 'electricit', 'power', 'water bill', 'bwssb', 'indane', 'hp gas', 'bharatgas', 'piped gas', 'airtel', 'jio', 'vodafone', 'vi ', 'act fibernet', 'broadband', 'wifi', 'dth', 'tata play', 'recharge', 'billdesk', 'razorpay utilities'] },
+    { category: 'Travel & Fuel', keywords: ['uber', 'ola', 'rapido', 'namma yatri', 'metro', 'bmrc', 'irctc', 'indigo', 'air india', 'vistara', 'akasa', 'makemytrip', 'goibibo', 'cleartrip', 'redbus', 'petrol', 'petroleum', 'fuel surcharge', 'diesel', 'fuel', 'hpcl', 'bpcl', 'iocl', 'indian oil', 'shell', 'fastag', 'toll', 'parking'] },
     { category: 'Rent & Home', keywords: ['rent', 'nobroker', 'mygate', 'society', 'maintenance', 'urban company', 'urbanclap', 'maid', 'cook', 'furniture', 'pepperfry', 'wakefit', 'ikea', 'plumber', 'electrician'] },
     { category: 'Shopping', keywords: ['amazon', 'flipkart', 'myntra', 'ajio', 'nykaa', 'decathlon', 'croma', 'reliance digital', 'vijay sales', 'uniqlo', 'zara', 'h&m', 'westside', 'tata cliq', 'lenskart', 'titan'] },
     { category: 'Entertainment & Subscriptions', keywords: ['netflix', 'prime video', 'hotstar', 'spotify', 'youtube', 'apple.com', 'google play', 'bookmyshow', 'pvr', 'inox', 'steam', 'playstation'] },
@@ -59,23 +59,21 @@
       }
     }
 
-    // 2. Credit inflows (unless it's a self-transfer)
-    if (tx.type === 'credit') {
-      for (const p of (personNames || [])) {
-        const pn = String(p || '').trim().toLowerCase();
-        if (pn && pn.length >= 4 && text.includes(pn)) {
-          return SPECIAL_CATEGORIES.TRANSFER;
-        }
-      }
-      return SPECIAL_CATEGORIES.INCOME;
-    }
-
-    // 3. Dynamic family-member transfer check (e.g. Sandeep <-> Anisha)
+    // 2. Dynamic family-member transfer check (both debits and credits)
     for (const p of (personNames || [])) {
       const pn = String(p || '').trim().toLowerCase();
       if (pn && pn.length >= 4 && text.includes(pn)) {
         return SPECIAL_CATEGORIES.TRANSFER;
       }
+    }
+    const transferRule = BUILTIN_RULES.find(r => r.category === SPECIAL_CATEGORIES.TRANSFER);
+    if (transferRule && transferRule.keywords.some(kw => text.includes(kw))) {
+      return SPECIAL_CATEGORIES.TRANSFER;
+    }
+
+    // 3. Credit inflows
+    if (tx.type === 'credit') {
+      return SPECIAL_CATEGORIES.INCOME;
     }
 
     // 4. Built-in keyword rules
@@ -111,6 +109,7 @@
     });
 
     let livingSpend = 0;
+    let monthlyIncome = 0;
     let investmentsDiverted = 0;
     let ccBillsPaid = 0;
     let selfTransfers = 0;
@@ -123,12 +122,16 @@
     for (const tx of filtered) {
       const cat = tx.category || SPECIAL_CATEGORIES.UNCATEGORIZED;
       const amt = Number(tx.amount) || 0;
+      const isCC = Boolean(tx.isCreditCard || /\b(cc|card|amex|scapia)\b/i.test(tx.account || ''));
 
       if (tx.type === 'credit') {
         if (cat === SPECIAL_CATEGORIES.TRANSFER) {
           selfTransfers += amt;
         } else {
           totalCredits += amt;
+          if (!isCC) {
+            monthlyIncome += amt;
+          }
         }
         continue;
       }
@@ -192,6 +195,7 @@
     return {
       filtered,
       livingSpend: Math.round(livingSpend * 100) / 100,
+      monthlyIncome: Math.round(monthlyIncome * 100) / 100,
       investmentsDiverted: Math.round(investmentsDiverted * 100) / 100,
       ccBillsPaid: Math.round(ccBillsPaid * 100) / 100,
       selfTransfers: Math.round(selfTransfers * 100) / 100,

@@ -213,13 +213,15 @@
       state.goalsMetadata = loadGoalsMetadata();
       state.goals = loadGoalsMap();
       state.fundReturnsMap = load('fundReturnsMap', 'folio_fund_returns', {});
-      state.expenses = load('expenses', 'folio_expenses', { transactions: [], customRules: [], customCategories: [] });
+      state.expenses = load('expenses', 'folio_expenses', { transactions: [], customRules: [], customCategories: [], documents: [], accountsConfig: [] });
       if (!state.expenses || typeof state.expenses !== 'object') {
-        state.expenses = { transactions: [], customRules: [], customCategories: [] };
+        state.expenses = { transactions: [], customRules: [], customCategories: [], documents: [], accountsConfig: [] };
       }
       if (!Array.isArray(state.expenses.transactions)) state.expenses.transactions = [];
       if (!Array.isArray(state.expenses.customRules)) state.expenses.customRules = [];
       if (!Array.isArray(state.expenses.customCategories)) state.expenses.customCategories = [];
+      if (!Array.isArray(state.expenses.documents)) state.expenses.documents = [];
+      if (!Array.isArray(state.expenses.accountsConfig)) state.expenses.accountsConfig = [];
 
       return !!saved;
     } catch (e) { console.warn('Failed to load state:', e); }
@@ -1653,11 +1655,13 @@
     // ── Expenses & Monthly Spendings Events ───────────────────────────────────
     const ensureExpensesState = () => {
       if (!state.expenses || typeof state.expenses !== 'object') {
-        state.expenses = { transactions: [], customRules: [], customCategories: [] };
+        state.expenses = { transactions: [], customRules: [], customCategories: [], documents: [], accountsConfig: [] };
       }
       if (!Array.isArray(state.expenses.transactions)) state.expenses.transactions = [];
       if (!Array.isArray(state.expenses.customRules)) state.expenses.customRules = [];
       if (!Array.isArray(state.expenses.customCategories)) state.expenses.customCategories = [];
+      if (!Array.isArray(state.expenses.documents)) state.expenses.documents = [];
+      if (!Array.isArray(state.expenses.accountsConfig)) state.expenses.accountsConfig = [];
       return state.expenses;
     };
 
@@ -1683,67 +1687,140 @@
       if (panel) panel.style.display = 'none';
     });
 
+    const importExpenseFiles = async (files, account, holder) => {
+      if (!files || files.length === 0 || !global.ExpenseParser || !global.ExpenseEngine) return;
+      const exp = ensureExpensesState();
+      const personNames = UI.getAllPersonNames(state);
+      const existingIds = new Set(exp.transactions.map(t => t.id));
+
+      let added = 0;
+      let skipped = 0;
+      let ocrUsed = false;
+      let failedFiles = [];
+
+      UI.showLoading('Parsing statement(s)...');
+      for (const file of files) {
+        try {
+          const fname = file.name.toLowerCase();
+          let parsed = [];
+          if (fname.endsWith('.csv')) {
+            const text = await file.text();
+            parsed = global.ExpenseParser.parseCSVText(text, { account, holder });
+          } else if (fname.endsWith('.pdf')) {
+            let res = null;
+            let pw = '';
+            for (let attempt = 0; attempt < 4; attempt++) {
+              try {
+                res = await global.ExpenseParser.parsePDFFile(file, { account, holder }, pw);
+                closePasswordModal();
+                break;
+              } catch (pdfErr) {
+                const isPwErr = pdfErr && (pdfErr.name === 'PasswordException' || /password/i.test(pdfErr.message || ''));
+                if (!isPwErr) throw pdfErr;
+                UI.hideLoading();
+                pw = await promptPassword(file.name, attempt > 0);
+                if (pw === null) break;
+                UI.showLoading('Unlocking & parsing PDF...');
+              }
+            }
+            if (res && (res.isImageOnly || res.transactions.length === 0) && global.ExpenseParser.parsePDFFileWithOCR) {
+              UI.showLoading(`Running client-side OCR for ${file.name}...`);
+              res = await global.ExpenseParser.parsePDFFileWithOCR(
+                file,
+                { account, holder },
+                pw,
+                (msg) => UI.showLoading(msg)
+              );
+              ocrUsed = true;
+            }
+            if (res && res.isImageOnly) {
+              failedFiles.push(file.name);
+              continue;
+            }
+            parsed = res ? res.transactions : [];
+          } else {
+            const buf = await file.arrayBuffer();
+            parsed = global.ExpenseParser.parseWorkbookBuffer(buf, { account, holder });
+          }
+
+          let fileAdded = 0;
+          for (const tx of parsed) {
+            if (existingIds.has(tx.id)) {
+              skipped++;
+              continue;
+            }
+            tx.sourceFile = file.name;
+            tx.category = global.ExpenseEngine.categorizeTransaction(tx, exp.customRules, personNames);
+            exp.transactions.push(tx);
+            existingIds.add(tx.id);
+            added++;
+            fileAdded++;
+          }
+          if (fileAdded > 0 && !exp.documents.some(d => d.filename === file.name && d.account === account && d.holder === holder)) {
+            exp.documents.push({ filename: file.name, account, holder, uploadedAt: new Date().toISOString() });
+          }
+        } catch (err) {
+          console.error('Expense parse error:', file.name, err);
+          UI.toast('error', 'Parse Failed', `Could not parse ${file.name}.`);
+        }
+      }
+      UI.hideLoading();
+
+      if (failedFiles.length > 0) {
+        UI.toast('warning', 'OCR Could Not Read PDF', `${failedFiles.join(', ')} returned no readable text.`);
+      }
+
+      if (added > 0) {
+        state.isDirtySinceExport = true;
+        reRenderExpenses();
+        UI.renderPersonTabs(UI.getAllPersonNames(state), state.activePerson, (p) => {
+          state.activePerson = p;
+          refreshDashboard();
+        });
+        const ocrNote = ocrUsed ? ' (via client-side OCR — please verify totals)' : '';
+        UI.toast('success', 'Statement Imported', `Added ${added} transaction(s) for ${account}${skipped ? ` (${skipped} duplicates skipped)` : ''}${ocrNote}.`);
+      } else if (skipped > 0) {
+        UI.toast('info', 'No New Transactions', `All ${skipped} transaction(s) were already imported.`);
+      } else if (failedFiles.length === 0) {
+        UI.toast('warning', 'No Transactions Found', 'Check that the statement has Date, Narration/Particulars, and Amount/Debit/Credit columns.');
+      }
+    };
+
     const expFileInput = document.getElementById('exp-file-input');
     if (expFileInput) {
       expFileInput.addEventListener('change', async (e) => {
         const files = Array.from(e.target.files || []);
         e.target.value = '';
-        if (files.length === 0 || !global.ExpenseParser || !global.ExpenseEngine) return;
-
-        const exp = ensureExpensesState();
         const account = document.getElementById('exp-upload-account')?.value || 'Bank / Card';
         const holder = (document.getElementById('exp-upload-holder')?.value || '').trim() || state.activePerson || '';
-        const personNames = UI.getAllPersonNames(state);
-        const existingIds = new Set(exp.transactions.map(t => t.id));
-
-        let added = 0;
-        let skipped = 0;
-
-        UI.showLoading('Parsing statement(s)...');
-        for (const file of files) {
-          try {
-            const fname = file.name.toLowerCase();
-            let parsed = [];
-            if (fname.endsWith('.csv')) {
-              const text = await file.text();
-              parsed = global.ExpenseParser.parseCSVText(text, { account, holder });
-            } else {
-              const buf = await file.arrayBuffer();
-              parsed = global.ExpenseParser.parseWorkbookBuffer(buf, { account, holder });
-            }
-
-            for (const tx of parsed) {
-              if (existingIds.has(tx.id)) {
-                skipped++;
-                continue;
-              }
-              tx.category = global.ExpenseEngine.categorizeTransaction(tx, exp.customRules, personNames);
-              exp.transactions.push(tx);
-              existingIds.add(tx.id);
-              added++;
-            }
-          } catch (err) {
-            console.error('Expense parse error:', file.name, err);
-            UI.toast('error', 'Parse Failed', `Could not parse ${file.name}.`);
-          }
-        }
-        UI.hideLoading();
-
-        if (added > 0) {
-          state.isDirtySinceExport = true;
-          reRenderExpenses();
-          UI.renderPersonTabs(UI.getAllPersonNames(state), state.activePerson, (p) => {
-            state.activePerson = p;
-            refreshDashboard();
-          });
-          UI.toast('success', 'Statement Imported', `Added ${added} transaction(s)${skipped ? ` (${skipped} duplicates skipped)` : ''}.`);
-        } else if (skipped > 0) {
-          UI.toast('info', 'No New Transactions', `All ${skipped} transaction(s) were already imported.`);
-        } else {
-          UI.toast('warning', 'No Transactions Found', 'Check that the CSV/Excel file has Date, Narration, and Amount/Debit/Credit columns.');
-        }
+        await importExpenseFiles(files, account, holder);
       });
     }
+
+    let _pendingQuickUpload = null;
+    const expQuickInput = document.getElementById('exp-quick-file-input');
+    if (expQuickInput) {
+      expQuickInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (!_pendingQuickUpload) return;
+        const { account, holder } = _pendingQuickUpload;
+        _pendingQuickUpload = null;
+        await importExpenseFiles(files, account, holder);
+      });
+    }
+
+    setClick('btn-exp-add-acc', () => {
+      const accName = prompt('Enter Bank or Credit Card name (e.g. "Axis CC", "Kotak Bank"):');
+      if (!accName || !accName.trim()) return;
+      const holder = prompt(`Who does "${accName.trim()}" belong to?`, state.activePerson || 'Sandeep Raulo') || '';
+      const kind = /cc|card|amex|scapia/i.test(accName) ? 'Card' : 'Bank';
+      const exp = ensureExpensesState();
+      exp.accountsConfig.push({ account: accName.trim(), holder: holder.trim(), kind });
+      state.isDirtySinceExport = true;
+      reRenderExpenses();
+      UI.toast('success', 'Account Added', `Added "${accName.trim()}" to Monthly Statement Checklist.`);
+    });
 
     ['exp-month-filter', 'exp-account-filter', 'exp-cat-filter', 'exp-type-filter'].forEach(id => {
       const el = document.getElementById(id);
@@ -1756,6 +1833,14 @@
       const catEl = document.getElementById('exp-cat-filter');
       if (catEl) {
         catEl.value = 'Uncategorized';
+        UI.renderExpensesDashboard(state, state.activePerson);
+      }
+    });
+
+    setClick('btn-exp-needs-review', () => {
+      const catEl = document.getElementById('exp-cat-filter');
+      if (catEl) {
+        catEl.value = (catEl.value === 'Uncategorized') ? 'ALL' : 'Uncategorized';
         UI.renderExpensesDashboard(state, state.activePerson);
       }
     });
@@ -1843,11 +1928,41 @@
             state.isDirtySinceExport = true;
             reRenderExpenses();
           }
+        } else if (e.target.classList.contains('exp-cfg-holder')) {
+          const idx = parseInt(e.target.dataset.accIdx, 10);
+          if (!isNaN(idx) && exp.accountsConfig[idx]) {
+            exp.accountsConfig[idx].holder = e.target.value.trim();
+            state.isDirtySinceExport = true;
+            reRenderExpenses();
+          }
         }
       });
 
       expScreen.addEventListener('click', (e) => {
         const exp = ensureExpensesState();
+        const monthTab = e.target.closest('.exp-month-tab');
+        if (monthTab) {
+          const monthEl = document.getElementById('exp-month-filter');
+          if (monthEl) monthEl.value = monthTab.dataset.month || 'ALL';
+          UI.renderExpensesDashboard(state, state.activePerson);
+          return;
+        }
+        const monthGrpRow = e.target.closest('.exp-month-group-row');
+        if (monthGrpRow && UI.toggleExpenseMonth) {
+          UI.toggleExpenseMonth(monthGrpRow.dataset.month);
+          UI.renderExpensesDashboard(state, state.activePerson);
+          return;
+        }
+        const cfgUploadBtn = e.target.closest('.exp-cfg-upload-btn');
+        if (cfgUploadBtn && expQuickInput) {
+          const idx = parseInt(cfgUploadBtn.dataset.accIdx, 10);
+          const cfg = exp.accountsConfig[idx];
+          if (cfg) {
+            _pendingQuickUpload = { account: cfg.account, holder: cfg.holder || state.activePerson || '' };
+            expQuickInput.click();
+          }
+          return;
+        }
         const barItem = e.target.closest('.exp-cat-bar-item');
         if (barItem) {
           const catEl = document.getElementById('exp-cat-filter');
@@ -1855,6 +1970,33 @@
             catEl.value = barItem.dataset.cat;
             UI.renderExpensesDashboard(state, state.activePerson);
           }
+          return;
+        }
+        const merchChip = e.target.closest('.exp-merchant-chip');
+        if (merchChip) {
+          const sEl = document.getElementById('exp-search-input');
+          if (sEl) {
+            sEl.value = (sEl.value.toUpperCase() === merchChip.dataset.merchant) ? '' : (merchChip.dataset.merchant || '');
+            UI.renderExpensesDashboard(state, state.activePerson);
+          }
+          return;
+        }
+        const delDocBtn = e.target.closest('.exp-doc-del-btn');
+        if (delDocBtn) {
+          const docKey = delDocBtn.dataset.docKey;
+          const count = delDocBtn.dataset.docCount || '0';
+          if (!confirm(`Warning: Delete "${docKey}" and all ${count} transaction(s) linked to it?\n\nThis will also remove them from your exported JSON backup.`)) {
+            return;
+          }
+          exp.transactions = exp.transactions.filter(tx => {
+            if (state.activePerson && (tx.holder || '') !== state.activePerson) return true;
+            const k = tx.sourceFile || `${tx.account || 'Bank / Card'} (Earlier Upload)`;
+            return k !== docKey;
+          });
+          exp.documents = (exp.documents || []).filter(d => d.filename !== docKey);
+          state.isDirtySinceExport = true;
+          reRenderExpenses();
+          UI.toast('info', 'Statement Deleted', `Removed "${docKey}" and its transactions.`);
           return;
         }
         const delBtn = e.target.closest('.exp-del-btn');

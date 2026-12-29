@@ -128,6 +128,9 @@ describe('ExpenseParser & ExpenseEngine', () => {
     const rows = global.ExpenseParser.parseCSVText(csv, { account: 'ICICI Bank', holder: 'Sandeep Raulo' });
     assert.equal(rows.length, 5);
     assert.equal(rows[0].date, '2026-12-05');
+    assert.equal(rows[0].month, '2026-12');
+    assert.equal(rows[1].date, '2026-12-07');
+    assert.equal(rows[2].date, '2026-12-10');
     assert.equal(rows[0].amount, 1250);
     assert.equal(rows[0].type, 'debit');
 
@@ -144,10 +147,20 @@ describe('ExpenseParser & ExpenseEngine', () => {
 
     const summary = global.ExpenseEngine.computeMonthlySummary(rows, { month: '2026-12' });
     assert.equal(summary.livingSpend, 1250);
+    assert.equal(summary.monthlyIncome, 100000);
     assert.equal(summary.selfTransfers, 5000);
     assert.equal(summary.ccBillsPaid, 12000);
     assert.equal(summary.investmentsDiverted, 15000);
     assert.equal(summary.totalCredits, 100000);
+
+    // Ensure Credit Card credits (e.g. bill payments/refunds) do not count as Monthly Income
+    const mixed = [
+      ...rows,
+      { id: 'cc1', date: '2026-12-20', month: '2026-12', account: 'Amex CC', isCreditCard: true, type: 'credit', amount: 14950, narration: 'PAYMENT RECEIVED', category: 'Income / Refund' },
+      { id: 'bk_self', date: '2026-12-21', month: '2026-12', account: 'ICICI Bank', isCreditCard: false, type: 'credit', amount: 25000, narration: 'ANISHA RAULO', category: 'Self / Family Transfer' }
+    ];
+    const mixedSum = global.ExpenseEngine.computeMonthlySummary(mixed, { month: '2026-12' });
+    assert.equal(mixedSum.monthlyIncome, 100000);
   });
 
   it('parses Credit Card CSV with single Amount column & custom rules', () => {
@@ -170,5 +183,219 @@ describe('ExpenseParser & ExpenseEngine', () => {
     assert.equal(rows[0].category, 'Medicines & Health');
     assert.equal(rows[1].category, 'Misc');
     assert.equal(rows[2].category, 'Income / Refund');
+  });
+
+  it('parses HDFC Credit Card Excel rows with Date & Time, AMT, and Debit / Credit indicator', () => {
+    const hdfcRows = [
+      ['Name', '', 'ANISHA RAULO'],
+      ['Statement Date', '', '13 Dec, 2026'],
+      ['Transaction type', 'Primary / Addon Customer Name', 'Date & Time', 'Description', 'REWARDS', 'AMT', 'Debit / Credit'],
+      ['Domestic', 'ANISHA RAULO', '21/11/2026 / 13:26', 'UPI-KRISHNA TRADING COMPANY', '', '274.00', ''],
+      ['Domestic', 'ANISHA RAULO', '21/11/2026 / 20:10', 'UPI-ANKW PHARMA RETAIL PRIVAT', '', '470.30', ''],
+      ['Domestic', 'ANISHA RAULO', '29/11/2026 / 00:02', 'BPPY PYMT DP2163334LG3', '', '883.00', 'Cr'],
+      ['Domestic', 'ANISHA RAULO', '04/12/2026 / 10:12', 'UPI-Gold rush hospital', '', '3,200.00', ''],
+    ];
+    const parsed = global.ExpenseParser.parseRows(hdfcRows, { account: 'HDFC CC', holder: 'Anisha Raulo' });
+    assert.equal(parsed.length, 4);
+    assert.equal(parsed[0].date, '2026-11-21');
+    assert.equal(parsed[0].type, 'debit');
+    assert.equal(parsed[0].amount, 274);
+    assert.equal(parsed[2].date, '2026-11-29');
+    assert.equal(parsed[2].type, 'credit');
+    assert.equal(parsed[2].amount, 883);
+    assert.equal(parsed[3].date, '2026-12-04');
+    assert.equal(parsed[3].type, 'debit');
+    assert.equal(parsed[3].amount, 3200);
+  });
+
+  it('parses DBS & IDFC First coordinate-based PDF items including wrapped particulars', () => {
+    const dbsPage = [
+      { str: 'Transaction Date', x: 50, y: 700 },
+      { str: 'Value Date', x: 130, y: 700 },
+      { str: 'Details of transaction', x: 210, y: 700 },
+      { str: 'Debit', x: 400, y: 700 },
+      { str: 'Credit', x: 460, y: 700 },
+      { str: 'Balance', x: 520, y: 700 },
+
+      { str: 'Opening Balance', x: 210, y: 680 },
+      { str: '5,00,000.00', x: 520, y: 680 },
+
+      { str: '30-Sep-2026', x: 50, y: 660 },
+      { str: '30-Sep-2026', x: 130, y: 660 },
+      { str: 'CREDIT INTEREST - Saving -881020760311', x: 210, y: 660 },
+      { str: '5,057.00', x: 460, y: 660 },
+      { str: '5,05,057.00', x: 520, y: 660 },
+
+      { str: 'Closing Balance', x: 210, y: 640 },
+      { str: '5,05,057.00', x: 520, y: 640 },
+    ];
+    const dbsRes = global.ExpenseParser.parsePDFItems([dbsPage], { account: 'DBS Bank', holder: 'Sandeep Raulo' });
+    assert.equal(dbsRes.isImageOnly, false);
+    assert.equal(dbsRes.transactions.length, 1);
+    assert.equal(dbsRes.transactions[0].date, '2026-09-30');
+    assert.equal(dbsRes.transactions[0].type, 'credit');
+    assert.equal(dbsRes.transactions[0].amount, 5057);
+
+    // IDFC First with 2-line wrapped header ("Transaction" / "Date") and multi-line wrapped Particulars
+    const idfcPage = [
+      { str: 'Transaction', x: 40, y: 706 },
+      { str: 'Date', x: 40, y: 694 },
+      { str: 'Value Date', x: 110, y: 700 },
+      { str: 'Particulars', x: 180, y: 700 },
+      { str: 'Cheque', x: 320, y: 706 },
+      { str: 'No', x: 320, y: 694 },
+      { str: 'Debit', x: 380, y: 700 },
+      { str: 'Credit', x: 440, y: 700 },
+      { str: 'Balance', x: 500, y: 700 },
+
+      { str: '06-Nov-2026', x: 40, y: 670 },
+      { str: '06-Nov-2026', x: 110, y: 670 },
+      { str: 'UPI/DR/667642036435/A', x: 180, y: 670 },
+      { str: '14,110.00', x: 380, y: 670 },
+      { str: '1,74,813.02', x: 500, y: 670 },
+      { str: 'RIHANT /UTIB/arihant/Blin', x: 180, y: 658 },
+      { str: 'kit', x: 180, y: 646 },
+    ];
+    const idfcRes = global.ExpenseParser.parsePDFItems([idfcPage], { account: 'IDFC First Bank', holder: 'Sandeep Raulo' });
+    assert.equal(idfcRes.transactions.length, 1);
+    assert.equal(idfcRes.transactions[0].amount, 14110);
+    assert.equal(idfcRes.transactions[0].type, 'debit');
+    assert.ok(idfcRes.transactions[0].narration.includes('Blinkit') || idfcRes.transactions[0].narration.includes('Blin kit'));
+
+    // Self-transfer & BSE clearing rules
+    const selfTx = { type: 'debit', narration: 'BIL/NEFT/SANDEEP BH/IDFC BANK LTD' };
+    assert.equal(global.ExpenseEngine.categorizeTransaction(selfTx, [], []), 'Self / Family Transfer');
+    const bseTx = { type: 'debit', narration: 'ACH/BSE CLEARING LIMITED' };
+    assert.equal(global.ExpenseEngine.categorizeTransaction(bseTx, [], []), 'Investment / SIP');
+
+    // Empty / image-only PDF detection
+    const imgRes = global.ExpenseParser.parsePDFItems([[]], { account: 'ICICI Bank' });
+    assert.equal(imgRes.isImageOnly, true);
+    assert.equal(imgRes.transactions.length, 0);
+
+    // SBI Relationship Summary layout (Credit before Debit, Transaction Reference header, DD-MM-YY)
+    const sbiPage = [
+      { str: 'Date', x: 30, y: 700 },
+      { str: 'Transaction Reference', x: 100, y: 700 },
+      { str: 'Ref.No./Chq.No.', x: 310, y: 700 },
+      { str: 'Credit', x: 400, y: 700 },
+      { str: 'Debit', x: 460, y: 700 },
+      { str: 'Balance', x: 520, y: 700 },
+
+      { str: '01-10-26', x: 30, y: 670 },
+      { str: 'NEFT*ICIC0SF0002*BIZMAP', x: 100, y: 670 },
+      { str: '-', x: 310, y: 670 },
+      { str: '61850.00', x: 400, y: 670 },
+      { str: '0', x: 460, y: 670 },
+      { str: '565001.02', x: 520, y: 670 },
+
+      { str: '02-10-26', x: 30, y: 650 },
+      { str: 'UPI/DR/734340942240/ANISHA R/HDFC/anisharaul/Extra', x: 100, y: 650 },
+      { str: '-', x: 310, y: 650 },
+      { str: '0', x: 400, y: 650 },
+      { str: '65001.00', x: 460, y: 650 },
+      { str: '500000.02', x: 520, y: 650 },
+    ];
+    const sbiRes = global.ExpenseParser.parsePDFItems([sbiPage], { account: 'SBI', holder: 'Anisha Raulo' });
+    assert.equal(sbiRes.transactions.length, 2);
+    assert.equal(sbiRes.transactions[0].date, '2026-10-01');
+    assert.equal(sbiRes.transactions[0].type, 'credit');
+    assert.equal(sbiRes.transactions[0].amount, 61850);
+    assert.equal(sbiRes.transactions[1].date, '2026-10-02');
+    assert.equal(sbiRes.transactions[1].type, 'debit');
+    assert.equal(sbiRes.transactions[1].amount, 65001);
+    assert.equal(global.ExpenseEngine.categorizeTransaction(sbiRes.transactions[1], [], ['Anisha Raulo']), 'Self / Family Transfer');
+
+    // OCR plain-text fallback for SBI
+    const ocrText = [
+      'Date Transaction Reference Ref.No./Chq.No. Credit Debit Balance',
+      'Your Opening Balance on 01-10-26: 503151.02',
+      '01-10-26 NEFT*ICIC0SF0002*BIZMAP - 61850.00 0 565001.02',
+      '02-10-26 UPI/DR/734340942240/ANISHA R/HDFC/anisharaul/Extra - 0 65001.00 500000.02'
+    ].join('\n');
+    const ocrTxns = global.ExpenseParser.parseOCRTextLines(ocrText, { account: 'SBI', holder: 'Anisha Raulo' });
+    assert.equal(ocrTxns.length, 2);
+    assert.equal(ocrTxns[0].type, 'credit');
+    assert.equal(ocrTxns[0].amount, 61850);
+    assert.equal(ocrTxns[1].type, 'debit');
+    assert.equal(ocrTxns[1].amount, 65001);
+
+    // Amex CC PDF format (Details + Amount Rs, Month DD prefix, CR on next line)
+    const amexPage = [
+      { str: '25/12/2026', x: 460, y: 760 },
+      { str: 'Details', x: 30, y: 650 },
+      { str: 'Foreign Spending', x: 320, y: 650 },
+      { str: 'Amount Rs', x: 480, y: 650 },
+      { str: 'November 28 PAYMENT RECEIVED. THANK YOU', x: 30, y: 630 },
+      { str: '14,950.00', x: 480, y: 630 },
+      { str: 'Card Number XXXX-XXXXXX-32001', x: 30, y: 618 },
+      { str: 'CR', x: 495, y: 618 },
+      { str: 'December 22 RBL*GOLD RUSH PATHLOGY PUNE', x: 30, y: 590 },
+      { str: '607.00', x: 480, y: 590 },
+      { str: 'New domestic transactions for SANDEEP BHIMO RAULO', x: 30, y: 570 },
+      { str: '2,657.00', x: 480, y: 570 },
+    ];
+    const amexRes = global.ExpenseParser.parsePDFItems([amexPage], { account: 'Amex CC', holder: 'Sandeep Raulo' });
+    assert.equal(amexRes.transactions.length, 2);
+    assert.equal(amexRes.transactions[0].date, '2026-11-28');
+    assert.equal(amexRes.transactions[0].type, 'credit');
+    assert.equal(amexRes.transactions[0].amount, 14950);
+    assert.equal(amexRes.transactions[1].date, '2026-12-22');
+    assert.equal(amexRes.transactions[1].type, 'debit');
+    assert.equal(amexRes.transactions[1].amount, 607);
+    assert.equal(global.ExpenseEngine.categorizeTransaction(amexRes.transactions[1], [], []), 'Medicines & Health');
+
+    // ICICI Credit Card PDF format (Date1, SerNo., Transaction Details, Intl.# amount, Amount (in`))
+    const iciciCCPage = [
+      { str: 'Date1', x: 30, y: 500 },
+      { str: 'SerNo.', x: 100, y: 500 },
+      { str: 'Transaction Details', x: 170, y: 500 },
+      { str: 'Reward Points', x: 350, y: 500 },
+      { str: 'Intl.# amount', x: 410, y: 500 },
+      { str: 'Amount (in`)', x: 480, y: 500 },
+      { str: '17/10/2026', x: 30, y: 470 },
+      { str: '14387952083', x: 100, y: 470 },
+      { str: 'AMAZON PAY IN E COMMERC BANGALORE', x: 170, y: 470 },
+      { str: '19', x: 350, y: 470 },
+      { str: '664.00', x: 480, y: 470 },
+      { str: '01/11/2026', x: 30, y: 450 },
+      { str: '14480935500', x: 100, y: 450 },
+      { str: 'INFINITY PAYMENT RECEIVED, THANK YOU', x: 170, y: 450 },
+      { str: '0', x: 350, y: 450 },
+      { str: '2,480.00 CR', x: 480, y: 450 },
+    ];
+    const iciciCCRes = global.ExpenseParser.parsePDFItems([iciciCCPage], { account: 'ICICI CC', holder: 'Sandeep Raulo' });
+    assert.equal(iciciCCRes.transactions.length, 2);
+    assert.equal(iciciCCRes.transactions[0].date, '2026-10-17');
+    assert.equal(iciciCCRes.transactions[0].type, 'debit');
+    assert.equal(iciciCCRes.transactions[0].amount, 664);
+    assert.equal(iciciCCRes.transactions[1].date, '2026-11-01');
+    assert.equal(iciciCCRes.transactions[1].type, 'credit');
+    assert.equal(iciciCCRes.transactions[1].amount, 2480);
+
+    // Scapia Federal CC list-row PDF format
+    const scapiaPage = [
+      { str: '25-11-2026 · 19:19', x: 30, y: 600 },
+      { str: 'Shri Venkateshwara Petroleum', x: 150, y: 600 },
+      { str: '₹100.00', x: 450, y: 600 },
+      { str: '28-11-2026 · 23:55', x: 30, y: 570 },
+      { str: 'Bill payment', x: 150, y: 570 },
+      { str: 'Payment', x: 350, y: 570 },
+      { str: '+₹20,611.99', x: 450, y: 570 },
+      { str: '29-11-2026 · 20:56', x: 30, y: 540 },
+      { str: 'Gagan Sweets', x: 150, y: 540 },
+      { str: '₹620.00', x: 450, y: 540 },
+      { str: '31', x: 520, y: 540 },
+    ];
+    const scapiaRes = global.ExpenseParser.parsePDFItems([scapiaPage], { account: 'Scapia Federal CC', holder: 'Sandeep Raulo' });
+    assert.equal(scapiaRes.transactions.length, 3);
+    assert.equal(scapiaRes.transactions[0].date, '2026-11-25');
+    assert.equal(scapiaRes.transactions[0].type, 'debit');
+    assert.equal(scapiaRes.transactions[0].amount, 100);
+    assert.equal(global.ExpenseEngine.categorizeTransaction(scapiaRes.transactions[0], [], []), 'Travel & Fuel');
+    assert.equal(scapiaRes.transactions[1].type, 'credit');
+    assert.equal(scapiaRes.transactions[1].amount, 20611.99);
+    assert.equal(scapiaRes.transactions[2].amount, 620);
+    assert.equal(global.ExpenseEngine.categorizeTransaction(scapiaRes.transactions[2], [], []), 'Dining & Food');
   });
 });

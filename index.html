@@ -5,8 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FolioSense — Your Offline Financial Dashboard</title>
   <meta name="description" content="Upload your CAS statement and get instant mutual fund portfolio insights — XIRR, live NAV, holdings breakdown, and more. 100% private, runs in your browser." />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -1426,7 +1424,7 @@
 
   <!-- ══════════════════════════════════════════════════ EXPENSES SCREEN -->
   <section id="screen-expenses" class="screen" style="display:none">
-    <div style="padding:24px; display:flex; flex-direction:column; gap:20px; width:100%; max-width:1400px; margin:0 auto; box-sizing:border-box">
+    <div style="padding:24px 24px 96px; display:flex; flex-direction:column; gap:20px; width:100%; max-width:1400px; margin:0 auto; box-sizing:border-box">
       <div class="table-header-row" style="flex-wrap:wrap; gap:12px">
         <div>
           <h2 style="font-size:22px;font-weight:700;margin:0">Monthly Spendings &amp; Cashflow</h2>
@@ -1439,15 +1437,31 @@
           <select id="exp-account-filter" class="filter-select" title="Filter by Account / Card">
             <option value="ALL">All Accounts &amp; Cards</option>
           </select>
+          <button class="btn btn-ghost" id="btn-exp-add-acc">+ Add Account/Card</button>
           <button class="btn btn-ghost" id="btn-exp-add-cat">+ Custom Category</button>
           <button class="btn btn-primary" id="btn-exp-upload">+ Upload Statement</button>
         </div>
       </div>
 
+      <!-- Collapsible Monthly Statement Checklist -->
+      <details id="exp-checklist-details" class="table-card" style="padding:14px 18px">
+        <summary style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; list-style:none">
+          <div>
+            <strong style="font-size:14px">📋 Monthly Statement Checklist</strong>
+            <span id="exp-checklist-sub" style="font-size:12px; color:var(--text3); margin-left:8px"></span>
+          </div>
+          <span style="font-size:11px; color:var(--text3)">Click to expand / upload per bank &amp; card ▾</span>
+        </summary>
+        <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border)">
+          <input type="file" id="exp-quick-file-input" accept=".csv,.xlsx,.xls,.pdf" multiple style="display:none" />
+          <div id="exp-checklist-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(235px, 1fr)); gap:10px"></div>
+        </div>
+      </details>
+
       <!-- Inline Upload Panel -->
       <div id="exp-upload-panel" class="table-card" style="padding:18px; display:none">
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px">
-          <strong style="font-size:14px">Upload Bank / Credit Card Statement (CSV or Excel)</strong>
+          <strong style="font-size:14px">Upload Bank / Credit Card Statement (CSV, Excel, or PDF)</strong>
           <button class="btn btn-ghost" id="btn-exp-upload-close" style="padding:4px 10px; font-size:12px">Close</button>
         </div>
         <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; align-items:end">
@@ -1475,15 +1489,20 @@
             <input type="text" id="exp-upload-holder" class="holder-input" list="global-persons-list" placeholder="e.g. Sandeep Raulo" style="width:100%; box-sizing:border-box; padding:8px 10px" />
           </div>
           <div>
-            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Statement File (.csv, .xlsx, .xls)</label>
-            <input type="file" id="exp-file-input" accept=".csv,.xlsx,.xls" multiple style="font-size:12px; width:100%" />
+            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Statement File (.csv, .xlsx, .xls, .pdf)</label>
+            <input type="file" id="exp-file-input" accept=".csv,.xlsx,.xls,.pdf" multiple style="font-size:12px; width:100%" />
           </div>
         </div>
         <p style="font-size:11px; color:var(--text3); margin:10px 0 0">Tip: Duplicates are automatically skipped if you re-upload overlapping date ranges. Self-transfers between holders are auto-excluded.</p>
       </div>
 
       <!-- KPI Summary Cards -->
-      <div class="summary-cards" style="grid-template-columns:repeat(auto-fit, minmax(190px, 1fr))">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(165px, 1fr)); gap:14px">
+        <div class="summary-card">
+          <div class="sc-label">Monthly Income</div>
+          <div class="sc-val" id="exp-kpi-income" style="color:var(--green)">₹0</div>
+          <div class="sc-sub">Bank credits (excl. self)</div>
+        </div>
         <div class="summary-card">
           <div class="sc-label">Living Spend</div>
           <div class="sc-val" id="exp-kpi-living">₹0</div>
@@ -1521,6 +1540,10 @@
             </div>
             <div id="exp-category-bars" style="display:flex; flex-direction:column; gap:8px; max-height:220px; overflow-y:auto"></div>
           </div>
+          <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border)">
+            <div style="font-size:12px; font-weight:600; color:var(--text2); margin-bottom:8px">Top 5 Spenders / Merchants</div>
+            <div id="exp-top-merchants" style="display:flex; flex-wrap:wrap; gap:8px"></div>
+          </div>
         </div>
         <div class="table-card" style="padding:18px">
           <h3 style="margin:0 0 12px; font-size:15px">Monthly Spend vs. Investments</h3>
@@ -1530,12 +1553,38 @@
         </div>
       </div>
 
-      <!-- Transactions Table -->
-      <div class="table-card" style="padding:18px">
+      <!-- Uploaded Documents Table -->
+      <div class="table-card" id="exp-docs-section" style="padding:18px">
+        <div class="table-header-row" style="margin-bottom:10px">
+          <h3 style="margin:0; font-size:15px">Uploaded Statements (<span id="exp-docs-count">0</span>)</h3>
+        </div>
+        <div class="table-scroll" style="max-height:220px; overflow-y:auto">
+          <table class="holdings-table" id="exp-docs-table">
+            <thead>
+              <tr>
+                <th>Document</th>
+                <th>Account / Card</th>
+                <th>Holder</th>
+                <th style="text-align:right">Transactions</th>
+                <th style="text-align:right">Debits</th>
+                <th style="text-align:right">Credits</th>
+                <th style="text-align:center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="exp-docs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Transactions Folder Tabs & Table -->
+      <div>
+        <div id="exp-month-tabs" class="exp-month-tabs"></div>
+        <div class="table-card exp-tab-panel" style="padding:18px">
         <div class="table-header-row" style="margin-bottom:12px; flex-wrap:wrap; gap:10px">
           <h3 style="margin:0; font-size:15px">Transactions (<span id="exp-tx-count">0</span>)</h3>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center">
             <input type="text" id="exp-search-input" class="search-input" placeholder="Search narration / merchant..." style="min-width:210px" />
+            <button class="btn btn-ghost" id="btn-exp-needs-review" style="font-size:12px; border:1px solid var(--gold, #f59e0b); color:var(--gold, #f59e0b); display:none" title="Show only Uncategorized transactions">Needs Review (<span id="exp-needs-review-count">0</span>)</button>
             <select id="exp-cat-filter" class="filter-select">
               <option value="ALL">All Categories</option>
             </select>
@@ -1562,6 +1611,7 @@
             </thead>
             <tbody id="exp-tbody"></tbody>
           </table>
+        </div>
         </div>
       </div>
 
@@ -1659,6 +1709,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="js/engines/analytics.js"></script>
   <script src="js/engines/tax.js"></script>
   <script src="js/engines/expenses.js"></script>

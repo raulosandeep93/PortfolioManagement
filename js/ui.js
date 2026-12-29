@@ -1228,8 +1228,8 @@
       steps: 'Click <strong>+ Add Statement</strong> (top-right) or expand <strong>Tax Inputs &amp; Uploaded Docs</strong> below to upload: <strong>Organization Tax Forecast</strong> (PDF/XLSX/CSV), <strong>Monthly Salary Slips</strong> (PDF), <strong>Zerodha Tax P&amp;L</strong> (<code>Console → Reports → Tax P&amp;L</code>), or <strong>Dhan F&amp;O P&amp;L</strong> (XLSX/CSV).'
     },
     expenses: {
-      badge: 'Bank & Credit Card CSV / Excel Statements',
-      steps: 'Download monthly statements as <strong>CSV or Excel</strong> from <strong>ICICI, IDFC First, DBS, SBI</strong> (Savings) or <strong>Amex, ICICI, Scapia, HDFC, IndusInd</strong> (Credit Cards). Click <strong>+ Upload Statement</strong>, pick the bank/card and Holder, and FolioSense auto-categorizes &amp; deduplicates entries.'
+      badge: 'Bank & Credit Card CSV / Excel / PDF Statements',
+      steps: 'Download monthly statements as <strong>CSV, Excel, or PDF</strong> from <strong>ICICI, IDFC First, DBS, SBI</strong> (Savings) or <strong>Amex, ICICI, Scapia, HDFC, IndusInd</strong> (Credit Cards). Click <strong>+ Upload Statement</strong>, pick the bank/card and Holder, and FolioSense auto-categorizes &amp; deduplicates entries.'
     }
   };
 
@@ -3293,14 +3293,51 @@
   /* ══════════════════════════════════════════ EXPENSES DASHBOARD */
   let _expCatChart = null;
   let _expMonthChart = null;
+  let _expMonthInitialized = false;
+  let _expChecklistInitialized = false;
+  const _collapsedExpMonths = new Set();
+  if (typeof Chart !== 'undefined' && Chart.defaults && Chart.defaults.font) {
+    Chart.defaults.font.family = "'Calibri', 'Carlito', Arial, sans-serif";
+    Chart.defaults.font.size = 12;
+  }
+
+  function toggleExpenseMonth(month) {
+    if (!month) return;
+    if (_collapsedExpMonths.has(month)) _collapsedExpMonths.delete(month);
+    else _collapsedExpMonths.add(month);
+  }
+
+  function formatMonthLabel(ym) {
+    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || 'Unknown';
+    const [y, m] = ym.split('-');
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${names[parseInt(m, 10) - 1] || m} ${y}`;
+  }
 
   function escHtml(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  const DEFAULT_EXP_ACCOUNTS = [
+    { account: 'ICICI Bank', holder: 'Sandeep Raulo', kind: 'Bank' },
+    { account: 'IDFC First Bank', holder: 'Sandeep Raulo', kind: 'Bank' },
+    { account: 'DBS Bank', holder: 'Sandeep Raulo', kind: 'Bank' },
+    { account: 'IDFC First Bank (Anisha)', holder: 'Anisha Raulo', kind: 'Bank' },
+    { account: 'HDFC Bank', holder: 'Anisha Raulo', kind: 'Bank' },
+    { account: 'SBI', holder: 'Anisha Raulo', kind: 'Bank' },
+    { account: 'Amex CC', holder: 'Sandeep Raulo', kind: 'Card' },
+    { account: 'ICICI CC', holder: 'Sandeep Raulo', kind: 'Card' },
+    { account: 'Scapia Federal CC', holder: 'Sandeep Raulo', kind: 'Card' },
+    { account: 'HDFC CC', holder: 'Sandeep Raulo', kind: 'Card' },
+    { account: 'IndusInd CC', holder: 'Sandeep Raulo', kind: 'Card' }
+  ];
+
   function renderExpensesDashboard(state, activePerson) {
     if (!global.ExpenseEngine) return;
-    const expState = state.expenses || { transactions: [], customRules: [], customCategories: [] };
+    const expState = state.expenses || { transactions: [], customRules: [], customCategories: [], accountsConfig: [] };
+    if (!Array.isArray(expState.accountsConfig) || expState.accountsConfig.length === 0) {
+      expState.accountsConfig = DEFAULT_EXP_ACCOUNTS.map(x => ({ ...x }));
+    }
     const txs = expState.transactions || [];
     const customRules = expState.customRules || [];
     const allCats = Array.from(new Set([
@@ -3326,8 +3363,19 @@
     if (monthEl) {
       monthEl.innerHTML = `<option value="ALL">All Months (${months.length})</option>` +
         months.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
-      monthEl.value = (prevMonth !== 'ALL' && months.includes(prevMonth)) ? prevMonth : (months[0] && prevMonth === 'ALL' ? 'ALL' : 'ALL');
-      if (prevMonth && months.includes(prevMonth)) monthEl.value = prevMonth;
+      if (!_expMonthInitialized && months.length > 0) {
+        monthEl.value = months[0]; // Default to latest uploaded month
+        _expMonthInitialized = true;
+      } else if (prevMonth && (prevMonth === 'ALL' || months.includes(prevMonth))) {
+        monthEl.value = prevMonth;
+      }
+    }
+
+    // Auto-collapse checklist when transactions already exist (first render only)
+    const checklistDetails = document.getElementById('exp-checklist-details');
+    if (checklistDetails && !_expChecklistInitialized) {
+      checklistDetails.open = txs.length === 0;
+      _expChecklistInitialized = true;
     }
 
     const accounts = Array.from(new Set(txs.map(t => t.account).filter(Boolean))).sort();
@@ -3353,6 +3401,58 @@
     const selectedAcc = accEl ? accEl.value : 'ALL';
     const selectedCat = catEl ? catEl.value : 'ALL';
 
+    // Render Month Folder Tabs above Transactions Table
+    const monthTabsEl = document.getElementById('exp-month-tabs');
+    if (monthTabsEl) {
+      const tabItems = months.map(m => ({ value: m, label: formatMonthLabel(m) }));
+      tabItems.push({ value: 'ALL', label: 'All Months' });
+      monthTabsEl.innerHTML = tabItems.map(t => `
+        <button class="exp-month-tab ${selectedMonth === t.value ? 'active' : ''}" data-month="${escHtml(t.value)}">${escHtml(t.label)}</button>
+      `).join('');
+    }
+
+    // Render Static Statement Checklist
+    const checklistGrid = document.getElementById('exp-checklist-grid');
+    const checklistSub = document.getElementById('exp-checklist-sub');
+    if (checklistGrid) {
+      const visibleCfg = expState.accountsConfig
+        .map((cfg, idx) => ({ ...cfg, idx }))
+        .filter(cfg => !activePerson || !cfg.holder || cfg.holder === activePerson);
+
+      let uploadedDone = 0;
+      checklistGrid.innerHTML = visibleCfg.map(cfg => {
+        const matching = txs.filter(t => {
+          if (selectedMonth !== 'ALL' && t.month !== selectedMonth) return false;
+          if (t.account !== cfg.account) return false;
+          if (cfg.holder && t.holder && t.holder !== cfg.holder) return false;
+          return true;
+        });
+        const isDone = matching.length > 0;
+        if (isDone) uploadedDone++;
+        return `
+          <div style="border:1px solid ${isDone ? 'var(--green)' : 'var(--border)'}; background:${isDone ? 'rgba(16,185,129,0.06)' : 'var(--surface2, var(--bg))'}; border-radius:10px; padding:10px 12px; display:flex; flex-direction:column; gap:8px">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px">
+              <span style="font-weight:600; font-size:13px; color:var(--text); display:flex; align-items:center; gap:6px">
+                <span style="font-size:14px">${isDone ? '✅' : '⬜'}</span>
+                ${escHtml(cfg.account)}
+              </span>
+              <span style="font-size:10px; padding:2px 6px; border-radius:999px; background:var(--surface, var(--card)); color:${isDone ? 'var(--green)' : 'var(--text3)'}; border:1px solid ${isDone ? 'var(--green)' : 'var(--border)'}">
+                ${isDone ? `${matching.length} txns` : cfg.kind}
+              </span>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px">
+              <input type="text" class="holder-input exp-cfg-holder" list="global-persons-list" data-acc-idx="${cfg.idx}" value="${escHtml(cfg.holder || '')}" placeholder="Tag holder..." style="flex:1; min-width:0; font-size:11px; padding:4px 7px" />
+              <button class="btn btn-ghost exp-cfg-upload-btn" data-acc-idx="${cfg.idx}" style="padding:4px 9px; font-size:11px; white-space:nowrap">Upload</button>
+            </div>
+          </div>`;
+      }).join('');
+
+      if (checklistSub) {
+        const periodLabel = selectedMonth === 'ALL' ? 'all months' : selectedMonth;
+        checklistSub.textContent = `(${uploadedDone}/${visibleCfg.length} uploaded for ${periodLabel})`;
+      }
+    }
+
     const summary = global.ExpenseEngine.computeMonthlySummary(txs, {
       month: selectedMonth,
       holder: activePerson || null,
@@ -3361,12 +3461,47 @@
 
     // KPIs
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('exp-kpi-income', fmt(summary.monthlyIncome));
     setTxt('exp-kpi-living', fmt(summary.livingSpend));
     setTxt('exp-kpi-living-sub', selectedMonth === 'ALL' ? 'All uploaded months' : `Month: ${selectedMonth}`);
     setTxt('exp-kpi-inv', fmt(summary.investmentsDiverted));
     setTxt('exp-kpi-cc', fmt(summary.ccBillsPaid));
     setTxt('exp-kpi-transfer', fmt(summary.selfTransfers));
     setTxt('exp-kpi-uncat', String(summary.uncategorizedCount));
+
+    // Needs Review pill in Transactions toolbar
+    const reviewBtn = document.getElementById('btn-exp-needs-review');
+    if (reviewBtn) {
+      setTxt('exp-needs-review-count', String(summary.uncategorizedCount));
+      reviewBtn.style.display = summary.uncategorizedCount > 0 ? 'inline-flex' : 'none';
+      const isActiveReview = selectedCat === 'Uncategorized';
+      reviewBtn.style.background = isActiveReview ? 'rgba(245,158,11,0.18)' : 'transparent';
+    }
+
+    // Top 5 Spenders / Merchants
+    const topMerchEl = document.getElementById('exp-top-merchants');
+    if (topMerchEl) {
+      const merchMap = {};
+      for (const tx of summary.filtered) {
+        if (tx.type !== 'debit') continue;
+        const cat = tx.category || 'Uncategorized';
+        if (cat === 'Self / Family Transfer' || cat === 'Credit Card Bill' || cat === 'Investment / SIP') continue;
+        const raw = String(tx.narration || '').trim();
+        const key = (global.ExpenseEngine.suggestKeyword(raw) || raw.slice(0, 22)).toUpperCase();
+        if (!merchMap[key]) merchMap[key] = { label: key, amount: 0, count: 0 };
+        merchMap[key].amount += Number(tx.amount) || 0;
+        merchMap[key].count++;
+      }
+      const top5 = Object.values(merchMap).sort((a, b) => b.amount - a.amount).slice(0, 5);
+      if (top5.length === 0) {
+        topMerchEl.innerHTML = '<span style="font-size:12px; color:var(--text3)">No living spend merchants for this filter.</span>';
+      } else {
+        topMerchEl.innerHTML = top5.map(m => `
+          <button class="btn btn-ghost exp-merchant-chip" data-merchant="${escHtml(m.label)}" style="padding:4px 10px; font-size:11px; border:1px solid var(--border); border-radius:999px; background:var(--surface2, var(--bg))">
+            <strong>${escHtml(m.label)}</strong> · ${fmt(m.amount)} <span style="color:var(--text3)">(${m.count}x)</span>
+          </button>`).join('');
+      }
+    }
 
     // Category Horizontal Bars
     const barsEl = document.getElementById('exp-category-bars');
@@ -3451,7 +3586,49 @@
       }
     }
 
-    // Table rows
+    // Uploaded Statements Summary Table
+    const docsTbody = document.getElementById('exp-docs-tbody');
+    const docsMap = {};
+    for (const tx of txs) {
+      if (activePerson && (tx.holder || '') !== activePerson) continue;
+      const docKey = tx.sourceFile || `${tx.account || 'Bank / Card'} (Earlier Upload)`;
+      if (!docsMap[docKey]) {
+        docsMap[docKey] = {
+          docKey,
+          filename: tx.sourceFile || `${tx.account || 'Bank / Card'} (Earlier Upload)`,
+          account: tx.account || '—',
+          holder: tx.holder || '—',
+          count: 0,
+          debits: 0,
+          credits: 0
+        };
+      }
+      docsMap[docKey].count++;
+      if (tx.type === 'credit') docsMap[docKey].credits += Number(tx.amount) || 0;
+      else docsMap[docKey].debits += Number(tx.amount) || 0;
+    }
+    const docsList = Object.values(docsMap);
+    setTxt('exp-docs-count', String(docsList.length));
+    if (docsTbody) {
+      if (docsList.length === 0) {
+        docsTbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:16px; color:var(--text3)">No statements uploaded yet.</td></tr>';
+      } else {
+        docsTbody.innerHTML = docsList.map(d => `
+          <tr>
+            <td style="font-weight:600">${escHtml(d.filename)}</td>
+            <td>${escHtml(d.account)}</td>
+            <td>${escHtml(d.holder)}</td>
+            <td style="text-align:right">${d.count}</td>
+            <td style="text-align:right">${fmt(d.debits)}</td>
+            <td style="text-align:right" class="positive">${fmt(d.credits)}</td>
+            <td style="text-align:center">
+              <button class="btn btn-ghost exp-doc-del-btn" data-doc-key="${escHtml(d.docKey)}" data-doc-count="${d.count}" style="padding:3px 10px; font-size:12px; color:var(--red)" title="Delete document and all its transactions">🗑️ Delete</button>
+            </td>
+          </tr>`).join('');
+      }
+    }
+
+    // Table rows (Uncategorized sorted first for quick review, then newest date)
     const tableRows = summary.filtered.filter(tx => {
       if (selectedCat !== 'ALL' && (tx.category || 'Uncategorized') !== selectedCat) return false;
       if (txType !== 'ALL' && tx.type !== txType) return false;
@@ -3460,13 +3637,18 @@
         if (!hay.includes(query)) return false;
       }
       return true;
-    }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    }).sort((a, b) => {
+      const aUncat = (a.category || 'Uncategorized') === 'Uncategorized' ? 0 : 1;
+      const bUncat = (b.category || 'Uncategorized') === 'Uncategorized' ? 0 : 1;
+      if (aUncat !== bUncat) return aUncat - bUncat;
+      return (b.date || '').localeCompare(a.date || '');
+    });
 
     setTxt('exp-tx-count', String(tableRows.length));
     const tbody = document.getElementById('exp-tbody');
     if (tbody) {
       if (tableRows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:28px; color:var(--text3)">No transactions match the current filter. Click <strong>+ Upload Statement</strong> above to import CSV/Excel statements.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:28px; color:var(--text3)">No transactions match the current filter. Click <strong>Upload</strong> on any account above to import CSV/Excel/PDF statements.</td></tr>`;
       } else {
         tbody.innerHTML = tableRows.slice(0, 500).map(tx => {
           const cat = tx.category || 'Uncategorized';
@@ -3520,6 +3702,6 @@
     renderNSCDashboard,
     renderStocksDashboard, updateStocksViewState,
     renderSavingsDashboard, renderForeignEquitiesDashboard, renderEPFDashboard, openSavingsModal, closeSavingsModal, deleteSavings, getActiveSavingsType,
-    renderDebtsDashboard, renderTaxDashboard, renderExpensesDashboard
+    renderDebtsDashboard, renderTaxDashboard, renderExpensesDashboard, toggleExpenseMonth
   };
 })(window);
