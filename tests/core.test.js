@@ -397,5 +397,35 @@ describe('ExpenseParser & ExpenseEngine', () => {
     assert.equal(scapiaRes.transactions[1].amount, 20611.99);
     assert.equal(scapiaRes.transactions[2].amount, 620);
     assert.equal(global.ExpenseEngine.categorizeTransaction(scapiaRes.transactions[2], [], []), 'Dining & Food');
+
+    // Amazon Pay History PDF format (3-line cards with integer & decimal amounts)
+    const amzPage = [
+      { str: 'Amazon Pay Balance', x: 100, y: 700 },
+      { str: 'Electricity bill payment', x: 100, y: 685 },
+      { str: '₹700 >', x: 450, y: 685 },
+      { str: '27 Dec 2026, 07:32 PM', x: 100, y: 670 },
+
+      { str: 'Amazon Pay Balance', x: 100, y: 640 },
+      { str: 'Cashback - Amazon Shopping', x: 100, y: 625 },
+      { str: '+ ₹40.62 >', x: 450, y: 625 },
+      { str: '23 Dec 2026, 11:33 AM', x: 100, y: 610 },
+
+      { str: 'Amazon Pay Balance', x: 100, y: 580 },
+      { str: 'Paid on Zepto Marketplace', x: 100, y: 565 },
+      { str: '599 >', x: 450, y: 565 },
+      { str: '10 Dec 2026, 11:06 AM', x: 100, y: 550 },
+    ];
+    const amzRes = global.ExpenseParser.parsePDFItems([amzPage], { account: 'Amazon Pay', holder: 'Anisha Raulo' });
+    assert.equal(amzRes.transactions.length, 3);
+    assert.equal(amzRes.transactions[0].date, '2026-12-27');
+    assert.equal(amzRes.transactions[0].type, 'debit');
+    assert.equal(amzRes.transactions[0].amount, 700);
+    assert.equal(global.ExpenseEngine.categorizeTransaction(amzRes.transactions[0], [], []), 'Utilities & Bills');
+    assert.equal(amzRes.transactions[1].date, '2026-12-23');
+    assert.equal(amzRes.transactions[1].type, 'credit');
+    assert.equal(amzRes.transactions[1].amount, 40.62);
+    assert.equal(amzRes.transactions[2].date, '2026-12-10');
+    assert.equal(amzRes.transactions[2].amount, 599);
+    assert.equal(global.ExpenseEngine.categorizeTransaction(amzRes.transactions[2], [], []), 'Grocery & Vegetables');
   });
 });

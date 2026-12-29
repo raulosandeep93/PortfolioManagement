@@ -576,6 +576,72 @@
       if (scapiaTxns.length > 0) {
         return { transactions: scapiaTxns, isImageOnly: false };
       }
+
+      // Amazon Pay History PDF fallback (3-line cards: Method / Title + [+]₹Amount / [Credited on:] DD MMM YYYY, HH:MM AM|PM)
+      const amzTxns = [];
+      const amzDateRe = /^(?:Credited on:\s*)?(\d{1,2}\s+[A-Za-z]{3,4}\s+20\d{2})(?:\b|,|$)/i;
+      const amzAmtSymbolRe = /(\+\s*)?(?:₹|Rs\.?)\s*([\d,]+(?:\.\d{1,2})?)\s*[>›»]?$/i;
+      const amzAmtTrailRe = /(\+\s*)?([\d,]+(?:\.\d{1,2})?)\s*[>›»]?$/;
+      const amzMethodRe = /^(Amazon Pay Balance|Amazon Pay Credit card|Amazon Pay UPI|Amazon Pay Later)$/i;
+
+      for (const pageItems of (pagesItems || [])) {
+        const rows = groupRows(pageItems || []);
+        const lineTexts = rows.map(r => r.items.map(i => i.str).join(' ').replace(/\s+/g, ' ').trim());
+        for (let i = 0; i < lineTexts.length; i++) {
+          const dm = lineTexts[i].match(amzDateRe);
+          if (!dm) continue;
+          const dateISO = parseDateISO(dm[1]);
+          if (!dateISO) continue;
+
+          // Look 1-3 lines above for the title + amount, and optionally the payment method
+          let titleLine = '';
+          let amtMatch = null;
+          let methodLine = '';
+          for (let back = 1; back <= 3 && (i - back) >= 0; back++) {
+            const prev = lineTexts[i - back];
+            if (!prev || amzDateRe.test(prev)) continue;
+            if (!amtMatch) {
+              const am = prev.match(amzAmtSymbolRe) || prev.match(amzAmtTrailRe);
+              if (am) {
+                const candidate = Math.abs(cleanNum(am[2]));
+                if (candidate > 0) {
+                  amtMatch = am;
+                  titleLine = prev.slice(0, am.index).replace(/[>›»]\s*$/, '').trim();
+                  continue;
+                }
+              }
+            }
+            if (amzMethodRe.test(prev)) {
+              methodLine = prev;
+              break;
+            }
+            if (!titleLine) {
+              titleLine = prev.replace(/[>›»]\s*$/, '').trim();
+            }
+          }
+          if (!amtMatch) continue;
+          const amount = Math.abs(cleanNum(amtMatch[2]));
+          if (amount <= 0) continue;
+          const isCredit = Boolean(amtMatch[1]) || /\b(cashback|refund)\b/i.test(titleLine);
+          const narration = methodLine ? `${titleLine || 'Amazon Pay'} (${methodLine})` : (titleLine || 'Amazon Pay');
+
+          const tx = {
+            date: dateISO,
+            month: dateISO.slice(0, 7),
+            narration,
+            amount: Math.round(amount * 100) / 100,
+            type: isCredit ? 'credit' : 'debit',
+            account,
+            holder,
+            isCreditCard: /credit card/i.test(methodLine),
+          };
+          tx.id = makeHash(tx);
+          amzTxns.push(tx);
+        }
+      }
+      if (amzTxns.length > 0) {
+        return { transactions: amzTxns, isImageOnly: false };
+      }
     }
 
     return { transactions, isImageOnly: false };

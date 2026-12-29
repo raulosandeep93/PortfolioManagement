@@ -3493,7 +3493,8 @@
     { account: 'ICICI CC', holder: 'Sandeep Raulo', kind: 'Card' },
     { account: 'Scapia Federal CC', holder: 'Sandeep Raulo', kind: 'Card' },
     { account: 'HDFC CC', holder: 'Sandeep Raulo', kind: 'Card' },
-    { account: 'IndusInd CC', holder: 'Sandeep Raulo', kind: 'Card' }
+    { account: 'IndusInd CC', holder: 'Sandeep Raulo', kind: 'Card' },
+    { account: 'Amazon Pay', holder: 'Anisha Raulo', kind: 'Wallet' }
   ];
 
   function renderExpensesDashboard(state, activePerson) {
