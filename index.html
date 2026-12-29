@@ -64,64 +64,64 @@
 
   <!-- ══════════════════════════════════════════════════ OVERVIEW SCREEN -->
   <section id="screen-overview" class="screen">
-    <div class="overview-grid" id="ov-content" style="display:none">
-      
-      <!-- Row 1 Col 1: Portfolio Summary -->
-      <div class="ov-item ov-summary">
-        <h2 class="lh-title">Portfolio Overview</h2>
-        <p class="lh-subtitle">Real-time status of your net worth and goals.</p>
-        
-        <div class="ov-summary-cards">
-          <div class="lh-networth">
-            <div class="ln-label">Total Net Worth</div>
-            <div class="ln-value" id="landing-total-val">₹0</div>
-            <div class="ln-delta" id="landing-total-delta">0% overall return</div>
-          </div>
-          <div class="lh-right">
-            <div class="chart-mini-wrap">
-              <canvas id="chart-landing-allocation"></canvas>
+    <div id="ov-content" style="display:none; padding:24px 24px 96px; flex-direction:column; gap:20px; width:100%; max-width:1400px; margin:0 auto; box-sizing:border-box">
+
+      <!-- Top KPI Strip (4 cards in 1 row) -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px">
+        <div class="summary-card">
+          <div class="sc-label">Total Net Worth</div>
+          <div class="sc-val" id="landing-total-val">₹0</div>
+          <div class="sc-sub" id="landing-total-delta">0% overall return</div>
+        </div>
+        <div class="summary-card">
+          <div class="sc-label">Equity vs. Debt / Cash</div>
+          <div class="sc-val" id="ov-kpi-split">—</div>
+          <div class="sc-sub" id="ov-kpi-split-sub">Asset allocation mix</div>
+        </div>
+        <div class="summary-card btn-tab-trigger" data-target="expenses" style="cursor:pointer" title="Open Monthly Spendings &amp; Cashflow">
+          <div class="sc-label">Latest Month Cashflow</div>
+          <div class="sc-val" id="ov-kpi-cashflow">—</div>
+          <div class="sc-sub" id="ov-kpi-cashflow-sub">Upload statements in Expenses</div>
+        </div>
+        <div class="summary-card btn-tab-trigger" data-target="tax" style="cursor:pointer" title="Open Advance Tax Planner">
+          <div class="sc-label">Advance Tax Remaining</div>
+          <div class="sc-val" id="ov-kpi-tax">—</div>
+          <div class="sc-sub" id="ov-kpi-tax-sub">FY tax liability</div>
+        </div>
+      </div>
+
+      <!-- Middle 2-Column Grid: Asset Allocation & Goals Progress -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:18px; align-items:start">
+
+        <!-- Left: Asset Allocation (Donut + Sorted Bars) -->
+        <div class="table-card" style="padding:18px">
+          <div class="table-header-row" style="margin-bottom:14px">
+            <div>
+              <h3 style="margin:0; font-size:15px">Asset Allocation</h3>
+              <p style="margin:2px 0 0; font-size:12px; color:var(--text3)">Click any asset class to inspect holdings</p>
             </div>
           </div>
-        </div>
-      </div>
-
-      <!-- Row 1 Col 2: Asset Allocation -->
-      <div class="ov-item ov-assets landing-section">
-        <h3 class="ls-title">Asset Allocation</h3>
-        <div class="ls-assets">
-          <div class="asset-card active" data-target="mf">
-            <div class="ac-icon">📈</div>
-            <div class="ac-info"><span class="ac-label">Mutual Funds</span><span class="ac-val" id="ls-val-mf">₹0</span></div>
-          </div>
-          <div class="asset-card" data-target="stocks-in">
-            <div class="ac-icon">🏢</div>
-            <div class="ac-info"><span class="ac-label">Indian Stocks</span><span class="ac-val" id="ls-val-stocks">₹0</span></div>
-          </div>
-          <div class="asset-card" data-target="nps">
-            <div class="ac-icon">🏦</div>
-            <div class="ac-info"><span class="ac-label">NPS Holdings</span><span class="ac-val" id="ls-val-nps">₹0</span></div>
-          </div>
-          <div class="asset-card" data-target="stocks-fn">
-            <div class="ac-icon">🌎</div>
-            <div class="ac-info"><span class="ac-label">Foreign Equities</span><span class="ac-val" id="ls-val-foreign">₹0</span></div>
-          </div>
-          <div class="asset-card" data-target="savings">
-            <div class="ac-icon">💰</div>
-            <div class="ac-info"><span class="ac-label">Bank Savings</span><span class="ac-val" id="ls-val-savings">₹0</span></div>
-          </div>
-          <div class="asset-card" data-target="nsc">
-            <div class="ac-icon">📜</div>
-            <div class="ac-info"><span class="ac-label">NSC Holdings</span><span class="ac-val" id="ls-val-nsc">₹0</span></div>
-          </div>
-          <div class="asset-card" data-target="epf">
-            <div class="ac-icon">🏗️</div>
-            <div class="ac-info"><span class="ac-label">EPF Corpus</span><span class="ac-val" id="ls-val-epf">₹0</span></div>
+          <div style="display:grid; grid-template-columns:190px 1fr; gap:18px; align-items:center">
+            <div style="height:190px; position:relative">
+              <canvas id="chart-landing-allocation"></canvas>
+            </div>
+            <div id="ov-asset-bars" style="display:flex; flex-direction:column; gap:10px"></div>
           </div>
         </div>
+
+        <!-- Right: Goals Progress -->
+        <div class="table-card" style="padding:18px">
+          <div class="table-header-row" style="margin-bottom:14px">
+            <div>
+              <h3 style="margin:0; font-size:15px">Goals Progress</h3>
+              <p style="margin:2px 0 0; font-size:12px; color:var(--text3)">Live tracking against target corpus</p>
+            </div>
+            <button class="btn btn-ghost btn-tab-trigger" data-target="goals" style="padding:4px 10px; font-size:12px">Manage Goals →</button>
+          </div>
+          <div id="ov-goals-list" style="display:flex; flex-direction:column; gap:12px"></div>
+        </div>
+
       </div>
-
-
-
     </div>
 
     <div id="ov-empty" class="upload-screen">

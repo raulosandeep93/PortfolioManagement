@@ -1582,30 +1582,194 @@
       });
     }
 
-    // ── Update header ─────────────────────────────────────────────────────
-    document.getElementById('landing-total-val').textContent = fmt(grandTotal);
+    // ── Update Net Worth KPI ──────────────────────────────────────────────
+    const netWorth = grandTotal - debtTotal;
+    document.getElementById('landing-total-val').textContent = fmt(netWorth);
     const deltaEl = document.getElementById('landing-total-delta');
     if (debtTotal > 0) {
-      deltaEl.textContent = `${fmtPct(summary.absoluteReturn)} MF return · Net of Debt: ${fmt(grandTotal - debtTotal)}`;
+      deltaEl.textContent = `Assets ${fmt(grandTotal)} · Debt ${fmt(debtTotal)} · ${fmtPct(summary.absoluteReturn)} MF`;
     } else {
-      deltaEl.textContent = `${fmtPct(summary.absoluteReturn)} MF return`;
+      deltaEl.textContent = `${fmtPct(summary.absoluteReturn)} MF overall return`;
     }
-    deltaEl.className = 'ln-delta ' + (summary.absoluteReturn >= 0 ? 'positive' : 'negative');
+    deltaEl.className = 'sc-sub ' + (summary.absoluteReturn >= 0 ? 'positive' : 'negative');
 
-    // ── Update asset cards ────────────────────────────────────────────────
-    document.getElementById('ls-val-mf').textContent = fmt(mfTotal);
-    const stocksEl = document.getElementById('ls-val-stocks');
-    if (stocksEl) stocksEl.textContent = fmt(stocksTotal);
-    const npsEl = document.getElementById('ls-val-nps');
-    if (npsEl) npsEl.textContent = fmt(npsTotal);
-    const foreignEl = document.getElementById('ls-val-foreign');
-    if (foreignEl) foreignEl.textContent = fmt(foreignTotal);
-    const savingsEl = document.getElementById('ls-val-savings');
-    if (savingsEl) savingsEl.textContent = fmt(savingsTotal);
-    const nscEl = document.getElementById('ls-val-nsc');
-    if (nscEl) nscEl.textContent = fmt(nscTotal);
-    const epfEl = document.getElementById('ls-val-epf');
-    if (epfEl) epfEl.textContent = fmt(epfTotal);
+    // ── Equity vs Debt / Cash Split KPI ───────────────────────────────────
+    const equitySide = mfTotal + stocksTotal + foreignTotal + (npsTotal * 0.6); // NPS approx 60% equity
+    const debtSide = Math.max(0, grandTotal - equitySide);
+    const eqPct = grandTotal > 0 ? Math.round((equitySide / grandTotal) * 100) : 0;
+    const debtPct = grandTotal > 0 ? (100 - eqPct) : 0;
+    const splitEl = document.getElementById('ov-kpi-split');
+    const splitSubEl = document.getElementById('ov-kpi-split-sub');
+    if (splitEl) splitEl.textContent = grandTotal > 0 ? `${eqPct}% / ${debtPct}%` : '—';
+    if (splitSubEl) splitSubEl.textContent = `Growth ${fmt(equitySide)} · Fixed ${fmt(debtSide)}`;
+
+    // ── Latest Month Cashflow KPI (from Expenses) ─────────────────────────
+    const cfEl = document.getElementById('ov-kpi-cashflow');
+    const cfSubEl = document.getElementById('ov-kpi-cashflow-sub');
+    if (cfEl && cfSubEl) {
+      const expTxs = state.expenses?.transactions || [];
+      const months = Array.from(new Set(expTxs.map(t => t.month).filter(Boolean))).sort().reverse();
+      if (months.length > 0 && global.ExpenseEngine) {
+        const latestM = months[0];
+        const mSum = global.ExpenseEngine.computeMonthlySummary(expTxs, {
+          month: latestM,
+          holder: pFilter || null
+        });
+        cfEl.textContent = fmt(mSum.livingSpend);
+        cfSubEl.textContent = `${formatMonthLabel(latestM)}: Income ${fmt(mSum.monthlyIncome)} · Inv ${fmt(mSum.investmentsDiverted)}`;
+      } else {
+        cfEl.textContent = '—';
+        cfSubEl.textContent = 'Upload statements in Expenses';
+      }
+    }
+
+    // ── Advance Tax Remaining KPI ─────────────────────────────────────────
+    const taxEl = document.getElementById('ov-kpi-tax');
+    const taxSubEl = document.getElementById('ov-kpi-tax-sub');
+    if (taxEl && taxSubEl && global.AdvanceTax) {
+      const fy = state.selectedTaxFY || global.AdvanceTax.getCurrentFYStartYear();
+      const persons = pFilter ? [pFilter] : getAllPersonNames(state);
+      let totalRem = 0;
+      let totalLiab = 0;
+      persons.forEach(p => {
+        const prof = (state.taxProfiles?.[String(fy)]?.[p]) || {};
+        const tRes = global.AdvanceTax.computeTaxForPerson(state, p, prof, fy);
+        totalRem += Math.max(0, tRes.remainingTax || 0);
+        totalLiab += tRes.totalTaxLiability || 0;
+      });
+      taxEl.textContent = fmt(totalRem);
+      taxEl.style.color = totalRem >= 10000 ? 'var(--gold, #f59e0b)' : 'var(--green)';
+      taxSubEl.textContent = `${global.AdvanceTax.getFYLabel(fy)} · Total Tax ${fmt(totalLiab)}`;
+    }
+
+    // ── Asset Allocation Sorted Bars ──────────────────────────────────────
+    const assetBarsEl = document.getElementById('ov-asset-bars');
+    if (assetBarsEl) {
+      const assetItems = [
+        { label: 'Mutual Funds', icon: '📈', val: mfTotal, target: 'mf', color: '#10b981' },
+        { label: 'Bank Savings', icon: '💰', val: savingsTotal, target: 'savings', color: '#8b5cf6' },
+        { label: 'EPF Corpus', icon: '🏗️', val: epfTotal, target: 'epf', color: '#6366f1' },
+        { label: 'NPS Holdings', icon: '🏦', val: npsTotal, target: 'nps', color: '#f59e0b' },
+        { label: 'Indian Stocks', icon: '🏢', val: stocksTotal, target: 'stocks-in', color: '#3b82f6' },
+        { label: 'NSC Holdings', icon: '📜', val: nscTotal, target: 'nsc', color: '#f43f5e' },
+        { label: 'Foreign Equities', icon: '🌎', val: foreignTotal, target: 'stocks-fn', color: '#ec4899' }
+      ].sort((a, b) => b.val - a.val);
+
+      assetBarsEl.innerHTML = assetItems.map(a => {
+        const pct = grandTotal > 0 ? Math.round((a.val / grandTotal) * 1000) / 10 : 0;
+        return `
+          <div class="btn-tab-trigger" data-target="${a.target}" style="cursor:pointer; padding:4px 6px; border-radius:6px; transition:background 0.15s">
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:4px">
+              <span style="font-weight:600; color:var(--text)">${a.icon} ${a.label}</span>
+              <span style="font-weight:700; color:var(--text)">${fmt(a.val)} <span style="font-weight:400; color:var(--text3)">(${pct}%)</span></span>
+            </div>
+            <div style="height:6px; background:var(--bg3, var(--surface2)); border-radius:4px; overflow:hidden">
+              <div style="height:100%; width:${Math.min(100, pct)}%; background:${a.color}; border-radius:4px"></div>
+            </div>
+          </div>`;
+      }).join('') + (debtTotal > 0 ? `
+        <div class="btn-tab-trigger" data-target="debts" style="cursor:pointer; padding:6px; border-radius:6px; border-top:1px solid var(--border); margin-top:4px">
+          <div style="display:flex; justify-content:space-between; font-size:12px">
+            <span style="font-weight:600; color:var(--red)">💳 Total Debts / Loans</span>
+            <span style="font-weight:700; color:var(--red)">-${fmt(debtTotal)}</span>
+          </div>
+        </div>` : '');
+    }
+
+    // ── Goals Progress Summary ────────────────────────────────────────────
+    const goalsListEl = document.getElementById('ov-goals-list');
+    if (goalsListEl) {
+      const goalsMeta = getGoalsMeta();
+      const rows = buildRows(portfolios);
+      const goalVal = {};
+      const goalSip = {};
+
+      rows.forEach(r => {
+        const g = r.goal?.trim();
+        if (!g) return;
+        goalVal[g] = (goalVal[g] || 0) + (r.analytics?.currentValue || 0);
+        const sip = Analytics.computeActiveSIP(r.transactions || []);
+        if (sip > 0) goalSip[g] = (goalSip[g] || 0) + sip;
+      });
+
+      const globalNPSGoal = getGoal('NPS_GLOBAL_GOAL')?.trim();
+      (state.npsPortfolios || []).forEach(p => {
+        if (pFilter && p.holder !== pFilter) return;
+        (p.tiers || []).forEach(t => (t.schemes || []).forEach(s => {
+          const k = `NPS_${t.tier.replace(/\s+/g, '')}_${s.assetClass}`;
+          const g = getGoal(k)?.trim() || globalNPSGoal;
+          if (g) goalVal[g] = (goalVal[g] || 0) + (s.analytics?.currentValue || s.currentValue || 0);
+        }));
+      });
+
+      (state.stocksPortfolios || []).forEach(p => {
+        (p.holdings || []).forEach(h => {
+          if (pFilter && (h.holder || p.holder) !== pFilter) return;
+          const g = (h.goal || getGoal('STOCKS_GLOBAL_GOAL'))?.trim();
+          if (g) goalVal[g] = (goalVal[g] || 0) + (h.currentValue || 0);
+        });
+      });
+
+      if (state.savings) {
+        [...state.savings.accounts, ...state.savings.fds, ...state.savings.rds].forEach(item => {
+          if (pFilter && item.holder !== pFilter) return;
+          const g = item.goal?.trim();
+          if (g) goalVal[g] = (goalVal[g] || 0) + (parseFloat(item.balance) || parseFloat(item.principal) || 0);
+        });
+      }
+
+      if (state.nsc) {
+        state.nsc.forEach(item => {
+          if (pFilter && item.holder !== pFilter) return;
+          const g = item.goal?.trim();
+          if (!g) return;
+          const pDate = new Date(item.date);
+          const mDate = new Date(pDate);
+          mDate.setFullYear(mDate.getFullYear() + 5);
+          if (mDate > new Date()) {
+            const yrs = Math.max(0, (new Date() - pDate) / (1000 * 60 * 60 * 24 * 365.25));
+            goalVal[g] = (goalVal[g] || 0) + (parseFloat(item.amount) || 0) * Math.pow(1 + (parseFloat(item.rate) || 7.7) / 100, yrs);
+          }
+        });
+      }
+
+      if (state.epf) {
+        state.epf.forEach(item => {
+          if (pFilter && (item.holder || item.name) !== pFilter) return;
+          const g = item.goal?.trim();
+          if (g) goalVal[g] = (goalVal[g] || 0) + (parseFloat(item.employeeShare) || 0) + (parseFloat(item.employerShare) || 0);
+        });
+      }
+
+      const allGoalNames = Array.from(new Set([...Object.keys(goalsMeta), ...Object.keys(goalVal)]))
+        .filter(g => (goalVal[g] || 0) > 0 || (goalsMeta[g]?.targetAmount || 0) > 0);
+
+      if (allGoalNames.length === 0) {
+        goalsListEl.innerHTML = '<div style="font-size:13px; color:var(--text3); padding:12px 0">No goals configured yet. Click <strong>Manage Goals →</strong> to set targets.</div>';
+      } else {
+        const sortedGoals = allGoalNames.map(name => {
+          const cur = goalVal[name] || 0;
+          const target = parseFloat(goalsMeta[name]?.targetAmount) || 0;
+          const pct = target > 0 ? Math.min(100, Math.round((cur / target) * 1000) / 10) : 0;
+          return { name, cur, target, pct, sip: goalSip[name] || 0, yrs: goalsMeta[name]?.yearsToGoal || 10 };
+        }).sort((a, b) => b.pct - a.pct || b.cur - a.cur);
+
+        goalsListEl.innerHTML = sortedGoals.slice(0, 7).map(g => {
+          const barColor = g.pct >= 75 ? 'var(--green)' : g.pct >= 30 ? 'var(--blue)' : 'var(--gold)';
+          return `
+            <div class="btn-tab-trigger" data-target="goals" style="cursor:pointer; padding:4px 6px; border-radius:6px">
+              <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:4px">
+                <span style="font-weight:600; color:var(--text)">${escHtml(g.name)} <span style="color:var(--text3); font-weight:400">(${g.yrs}y)</span></span>
+                <span style="font-weight:700; color:var(--text)">${fmt(g.cur)}${g.target > 0 ? ` <span style="font-weight:400; color:var(--text3)">/ ${fmt(g.target)} (${g.pct}%)</span>` : ''}</span>
+              </div>
+              <div style="height:6px; background:var(--bg3, var(--surface2)); border-radius:4px; overflow:hidden">
+                <div style="height:100%; width:${g.target > 0 ? g.pct : 100}%; background:${g.target > 0 ? barColor : 'var(--border)'}; border-radius:4px"></div>
+              </div>
+              ${g.sip > 0 ? `<div style="font-size:11px; color:var(--green); margin-top:2px">Active SIP: ${fmt(g.sip)}/mo</div>` : ''}
+            </div>`;
+        }).join('');
+      }
+    }
 
     renderLandingGoals(summary, portfolios);
     renderLandingChart(mfTotal, stocksTotal, npsTotal, savingsTotal, foreignTotal, nscTotal, epfTotal);
