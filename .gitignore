@@ -27,3 +27,6 @@ Desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Private financial journal & backups (never commit to Git)
+journal/

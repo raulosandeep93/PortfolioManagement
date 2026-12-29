@@ -24,6 +24,7 @@
     fundReturnsMap: {},   // amfiCode → { oneYear, threeYear }
     taxProfiles: {},      // fyStartYear → personName → { regime, salaryIncome, ... }
     selectedTaxFY: null,
+    expenses: { transactions: [], customRules: [], customCategories: [] },
     isDirtySinceExport: false,
   };
 
@@ -58,6 +59,7 @@
         fundReturnsMap: state.fundReturnsMap,
         taxProfiles: state.taxProfiles,
         selectedTaxFY: state.selectedTaxFY,
+        expenses: state.expenses,
       };
       const stripRaw = (k, v) => (k === '_rawLines' || k === '_rawRows') ? undefined : v;
       localStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(data, stripRaw));
@@ -66,6 +68,7 @@
       localStorage.setItem('folio_nsc', JSON.stringify(state.nsc));
       localStorage.setItem('folio_epf', JSON.stringify(state.epf));
       localStorage.setItem('folio_debts', JSON.stringify(state.debts));
+      localStorage.setItem('folio_expenses', JSON.stringify(state.expenses));
       // Use the SAME keys as ui.js so goal edits are never lost
       localStorage.setItem('foliosense_goals_meta', JSON.stringify(state.goalsMetadata));
       localStorage.setItem('foliosense_goals', JSON.stringify(state.goals));
@@ -210,6 +213,13 @@
       state.goalsMetadata = loadGoalsMetadata();
       state.goals = loadGoalsMap();
       state.fundReturnsMap = load('fundReturnsMap', 'folio_fund_returns', {});
+      state.expenses = load('expenses', 'folio_expenses', { transactions: [], customRules: [], customCategories: [] });
+      if (!state.expenses || typeof state.expenses !== 'object') {
+        state.expenses = { transactions: [], customRules: [], customCategories: [] };
+      }
+      if (!Array.isArray(state.expenses.transactions)) state.expenses.transactions = [];
+      if (!Array.isArray(state.expenses.customRules)) state.expenses.customRules = [];
+      if (!Array.isArray(state.expenses.customCategories)) state.expenses.customCategories = [];
 
       return !!saved;
     } catch (e) { console.warn('Failed to load state:', e); }
@@ -371,6 +381,10 @@
 
       if (global.AdvanceTax) {
         UI.renderTaxDashboard(state, activePerson);
+      }
+
+      if (global.ExpenseEngine) {
+        UI.renderExpensesDashboard(state, activePerson);
       }
       
       UI.updateBackupReminder(state.isDirtySinceExport);
@@ -644,6 +658,11 @@
       } else if (screen === 'tax') {
         const taxInput = document.getElementById('tax-universal-file-input');
         if (taxInput) taxInput.click();
+      } else if (screen === 'expenses') {
+        const panel = document.getElementById('exp-upload-panel');
+        if (panel) panel.style.display = 'block';
+        const expInput = document.getElementById('exp-file-input');
+        if (expInput) expInput.click();
       } else {
         // Fallback or default to MF
         const mfInput = document.getElementById('file-input');
@@ -1629,6 +1648,257 @@
                 UI.toast('success', 'Tax Docs Loaded', `Processed ${loadedCount} file(s) for ${targetPerson}.`);
             }
         });
+    }
+
+    // ── Expenses & Monthly Spendings Events ───────────────────────────────────
+    const ensureExpensesState = () => {
+      if (!state.expenses || typeof state.expenses !== 'object') {
+        state.expenses = { transactions: [], customRules: [], customCategories: [] };
+      }
+      if (!Array.isArray(state.expenses.transactions)) state.expenses.transactions = [];
+      if (!Array.isArray(state.expenses.customRules)) state.expenses.customRules = [];
+      if (!Array.isArray(state.expenses.customCategories)) state.expenses.customCategories = [];
+      return state.expenses;
+    };
+
+    const reRenderExpenses = () => {
+      saveState();
+      UI.updateBackupReminder(state.isDirtySinceExport);
+      UI.renderExpensesDashboard(state, state.activePerson);
+    };
+
+    setClick('btn-exp-upload', () => {
+      const panel = document.getElementById('exp-upload-panel');
+      if (panel) {
+        const isHidden = panel.style.display === 'none';
+        panel.style.display = isHidden ? 'block' : 'none';
+        const holderInput = document.getElementById('exp-upload-holder');
+        if (isHidden && holderInput && !holderInput.value && state.activePerson) {
+          holderInput.value = state.activePerson;
+        }
+      }
+    });
+    setClick('btn-exp-upload-close', () => {
+      const panel = document.getElementById('exp-upload-panel');
+      if (panel) panel.style.display = 'none';
+    });
+
+    const expFileInput = document.getElementById('exp-file-input');
+    if (expFileInput) {
+      expFileInput.addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files || []);
+        e.target.value = '';
+        if (files.length === 0 || !global.ExpenseParser || !global.ExpenseEngine) return;
+
+        const exp = ensureExpensesState();
+        const account = document.getElementById('exp-upload-account')?.value || 'Bank / Card';
+        const holder = (document.getElementById('exp-upload-holder')?.value || '').trim() || state.activePerson || '';
+        const personNames = UI.getAllPersonNames(state);
+        const existingIds = new Set(exp.transactions.map(t => t.id));
+
+        let added = 0;
+        let skipped = 0;
+
+        UI.showLoading('Parsing statement(s)...');
+        for (const file of files) {
+          try {
+            const fname = file.name.toLowerCase();
+            let parsed = [];
+            if (fname.endsWith('.csv')) {
+              const text = await file.text();
+              parsed = global.ExpenseParser.parseCSVText(text, { account, holder });
+            } else {
+              const buf = await file.arrayBuffer();
+              parsed = global.ExpenseParser.parseWorkbookBuffer(buf, { account, holder });
+            }
+
+            for (const tx of parsed) {
+              if (existingIds.has(tx.id)) {
+                skipped++;
+                continue;
+              }
+              tx.category = global.ExpenseEngine.categorizeTransaction(tx, exp.customRules, personNames);
+              exp.transactions.push(tx);
+              existingIds.add(tx.id);
+              added++;
+            }
+          } catch (err) {
+            console.error('Expense parse error:', file.name, err);
+            UI.toast('error', 'Parse Failed', `Could not parse ${file.name}.`);
+          }
+        }
+        UI.hideLoading();
+
+        if (added > 0) {
+          state.isDirtySinceExport = true;
+          reRenderExpenses();
+          UI.renderPersonTabs(UI.getAllPersonNames(state), state.activePerson, (p) => {
+            state.activePerson = p;
+            refreshDashboard();
+          });
+          UI.toast('success', 'Statement Imported', `Added ${added} transaction(s)${skipped ? ` (${skipped} duplicates skipped)` : ''}.`);
+        } else if (skipped > 0) {
+          UI.toast('info', 'No New Transactions', `All ${skipped} transaction(s) were already imported.`);
+        } else {
+          UI.toast('warning', 'No Transactions Found', 'Check that the CSV/Excel file has Date, Narration, and Amount/Debit/Credit columns.');
+        }
+      });
+    }
+
+    ['exp-month-filter', 'exp-account-filter', 'exp-cat-filter', 'exp-type-filter'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', () => UI.renderExpensesDashboard(state, state.activePerson));
+    });
+    const expSearch = document.getElementById('exp-search-input');
+    if (expSearch) expSearch.addEventListener('input', () => UI.renderExpensesDashboard(state, state.activePerson));
+
+    setClick('exp-kpi-uncat-card', () => {
+      const catEl = document.getElementById('exp-cat-filter');
+      if (catEl) {
+        catEl.value = 'Uncategorized';
+        UI.renderExpensesDashboard(state, state.activePerson);
+      }
+    });
+
+    setClick('btn-exp-add-cat', () => {
+      const name = prompt('Enter new Expense Category name (e.g. "Pet Care", "Gifts"):');
+      if (!name || !name.trim()) return;
+      const exp = ensureExpensesState();
+      const clean = name.trim();
+      if (!exp.customCategories.includes(clean)) {
+        exp.customCategories.push(clean);
+        state.isDirtySinceExport = true;
+        reRenderExpenses();
+        UI.toast('success', 'Category Added', `"${clean}" is now available.`);
+      }
+    });
+
+    setClick('btn-exp-add-rule', () => {
+      const kw = (document.getElementById('exp-rule-keyword')?.value || '').trim().toLowerCase();
+      const cat = document.getElementById('exp-rule-category')?.value || 'Misc';
+      if (!kw) {
+        UI.toast('warning', 'Keyword Required', 'Enter a merchant or narration keyword.');
+        return;
+      }
+      const exp = ensureExpensesState();
+      const existing = exp.customRules.find(r => r.keyword === kw);
+      if (existing) existing.category = cat;
+      else exp.customRules.unshift({ keyword: kw, category: cat });
+
+      // Apply rule to any currently Uncategorized matching transactions
+      let updated = 0;
+      exp.transactions.forEach(tx => {
+        if ((tx.category === 'Uncategorized' || !tx.category) && (tx.narration || '').toLowerCase().includes(kw)) {
+          tx.category = cat;
+          updated++;
+        }
+      });
+      document.getElementById('exp-rule-keyword').value = '';
+      state.isDirtySinceExport = true;
+      reRenderExpenses();
+      UI.toast('success', 'Rule Saved', `"${kw}" → ${cat}${updated ? ` (updated ${updated} matching row(s))` : ''}.`);
+    });
+
+    setClick('btn-exp-clear-filtered', () => {
+      const exp = ensureExpensesState();
+      const month = document.getElementById('exp-month-filter')?.value || 'ALL';
+      const acc = document.getElementById('exp-account-filter')?.value || 'ALL';
+      const cat = document.getElementById('exp-cat-filter')?.value || 'ALL';
+      const type = document.getElementById('exp-type-filter')?.value || 'ALL';
+      const q = (document.getElementById('exp-search-input')?.value || '').trim().toLowerCase();
+
+      const matches = (tx) => {
+        if (state.activePerson && (tx.holder || '') !== state.activePerson) return false;
+        if (month !== 'ALL' && tx.month !== month) return false;
+        if (acc !== 'ALL' && tx.account !== acc) return false;
+        if (cat !== 'ALL' && (tx.category || 'Uncategorized') !== cat) return false;
+        if (type !== 'ALL' && tx.type !== type) return false;
+        if (q && !`${tx.narration} ${tx.account} ${tx.holder} ${tx.category}`.toLowerCase().includes(q)) return false;
+        return true;
+      };
+      const count = exp.transactions.filter(matches).length;
+      if (count === 0) return;
+      if (!confirm(`Delete ${count} filtered transaction(s)?`)) return;
+      exp.transactions = exp.transactions.filter(tx => !matches(tx));
+      state.isDirtySinceExport = true;
+      reRenderExpenses();
+      UI.toast('info', 'Transactions Removed', `Deleted ${count} transaction(s).`);
+    });
+
+    const expScreen = document.getElementById('screen-expenses');
+    if (expScreen) {
+      expScreen.addEventListener('change', (e) => {
+        const exp = ensureExpensesState();
+        if (e.target.classList.contains('exp-row-cat')) {
+          const tx = exp.transactions.find(t => t.id === e.target.dataset.txId);
+          if (tx) {
+            tx.category = e.target.value;
+            state.isDirtySinceExport = true;
+            reRenderExpenses();
+          }
+        } else if (e.target.classList.contains('exp-holder-input')) {
+          const tx = exp.transactions.find(t => t.id === e.target.dataset.txId);
+          if (tx) {
+            tx.holder = e.target.value.trim();
+            state.isDirtySinceExport = true;
+            reRenderExpenses();
+          }
+        }
+      });
+
+      expScreen.addEventListener('click', (e) => {
+        const exp = ensureExpensesState();
+        const barItem = e.target.closest('.exp-cat-bar-item');
+        if (barItem) {
+          const catEl = document.getElementById('exp-cat-filter');
+          if (catEl) {
+            catEl.value = barItem.dataset.cat;
+            UI.renderExpensesDashboard(state, state.activePerson);
+          }
+          return;
+        }
+        const delBtn = e.target.closest('.exp-del-btn');
+        if (delBtn) {
+          const id = delBtn.dataset.txId;
+          exp.transactions = exp.transactions.filter(t => t.id !== id);
+          state.isDirtySinceExport = true;
+          reRenderExpenses();
+          return;
+        }
+        const ruleBtn = e.target.closest('.exp-save-rule-btn');
+        if (ruleBtn) {
+          const tx = exp.transactions.find(t => t.id === ruleBtn.dataset.txId);
+          if (!tx) return;
+          const suggested = global.ExpenseEngine.suggestKeyword(tx.narration);
+          const kw = prompt(`Save auto-categorization rule for "${tx.category || 'Misc'}".\nKeyword to match in narration:`, suggested);
+          if (!kw || !kw.trim()) return;
+          const cleanKw = kw.trim().toLowerCase();
+          const cat = tx.category || 'Misc';
+          const existing = exp.customRules.find(r => r.keyword === cleanKw);
+          if (existing) existing.category = cat;
+          else exp.customRules.unshift({ keyword: cleanKw, category: cat });
+          let updated = 0;
+          exp.transactions.forEach(t => {
+            if ((t.category === 'Uncategorized' || !t.category) && (t.narration || '').toLowerCase().includes(cleanKw)) {
+              t.category = cat;
+              updated++;
+            }
+          });
+          state.isDirtySinceExport = true;
+          reRenderExpenses();
+          UI.toast('success', 'Rule Saved', `"${cleanKw}" → ${cat}${updated ? ` (${updated} more row(s) updated)` : ''}.`);
+          return;
+        }
+        const delRuleBtn = e.target.closest('.exp-del-rule-btn');
+        if (delRuleBtn) {
+          const idx = parseInt(delRuleBtn.dataset.ruleIdx, 10);
+          if (!isNaN(idx)) {
+            exp.customRules.splice(idx, 1);
+            state.isDirtySinceExport = true;
+            reRenderExpenses();
+          }
+        }
+      });
     }
 
     const parsePDFWithRetry = async (fn, file) => {

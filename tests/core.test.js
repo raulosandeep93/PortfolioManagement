@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 global.window = global;
 require('../js/engines/analytics.js');
 require('../js/engines/tax.js');
+require('../js/engines/expenses.js');
+require('../js/parsers/expense-parser.js');
 
 describe('Analytics.xirr', () => {
   it('converges on a standard 1-year 12% return', () => {
@@ -107,5 +109,66 @@ describe('AdvanceTax.computeTaxForPerson', () => {
     );
     assert.equal(res.taxableNormal, 1425000);
     assert.equal(res.totalSTCG, 50000);
+  });
+});
+
+describe('ExpenseParser & ExpenseEngine', () => {
+  it('parses bank CSV with metadata preamble, separates debits/credits, and deduplicates', () => {
+    const csv = [
+      'Account Statement,,',
+      'Account Number,123456,',
+      'Txn Date,Narration,Withdrawal Amt.,Deposit Amt.',
+      '05/12/2026,UPI/BLINKIT/GROCERY,"1,250.00",',
+      '07/12/2026,UPI/ANISHA RAULO/TRANSFER,"5,000.00",',
+      '10/12/2026,CRED CLUB CC BILLPAY,"12,000.00",',
+      '12/12/2026,ICCL MF SIP,"15,000.00",',
+      '15/12/2026,SALARY CREDIT,,100000.00'
+    ].join('\n');
+
+    const rows = global.ExpenseParser.parseCSVText(csv, { account: 'ICICI Bank', holder: 'Sandeep Raulo' });
+    assert.equal(rows.length, 5);
+    assert.equal(rows[0].date, '2026-12-05');
+    assert.equal(rows[0].amount, 1250);
+    assert.equal(rows[0].type, 'debit');
+
+    const persons = ['Sandeep Raulo', 'Anisha Raulo'];
+    rows.forEach(tx => {
+      tx.category = global.ExpenseEngine.categorizeTransaction(tx, [], persons);
+    });
+
+    assert.equal(rows[0].category, 'Grocery & Vegetables');
+    assert.equal(rows[1].category, 'Self / Family Transfer');
+    assert.equal(rows[2].category, 'Credit Card Bill');
+    assert.equal(rows[3].category, 'Investment / SIP');
+    assert.equal(rows[4].category, 'Income / Refund');
+
+    const summary = global.ExpenseEngine.computeMonthlySummary(rows, { month: '2026-12' });
+    assert.equal(summary.livingSpend, 1250);
+    assert.equal(summary.selfTransfers, 5000);
+    assert.equal(summary.ccBillsPaid, 12000);
+    assert.equal(summary.investmentsDiverted, 15000);
+    assert.equal(summary.totalCredits, 100000);
+  });
+
+  it('parses Credit Card CSV with single Amount column & custom rules', () => {
+    const ccCsv = [
+      'Date,Description,Amount',
+      '20-Dec-2026,APOLLO PHARMACY,850.50',
+      '21-Dec-2026,RANDOM LOCAL SHOP,400.00',
+      '22-Dec-2026,PAYMENT RECEIVED THANK YOU,-15000.00'
+    ].join('\n');
+
+    const rows = global.ExpenseParser.parseCSVText(ccCsv, { account: 'Amex CC', holder: 'Sandeep Raulo' });
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].type, 'debit');
+    assert.equal(rows[2].type, 'credit');
+
+    const customRules = [{ keyword: 'random local', category: 'Misc' }];
+    rows.forEach(tx => {
+      tx.category = global.ExpenseEngine.categorizeTransaction(tx, customRules, []);
+    });
+    assert.equal(rows[0].category, 'Medicines & Health');
+    assert.equal(rows[1].category, 'Misc');
+    assert.equal(rows[2].category, 'Income / Refund');
   });
 });

@@ -89,7 +89,11 @@
       const n = (item.holder || item.name || '').trim();
       if (n) names.add(n);
     });
-    // 8. Debts / Loans
+    // 8. Expenses
+    (state.expenses?.transactions || []).forEach(tx => {
+      if (tx.holder && tx.holder.trim()) names.add(tx.holder.trim());
+    });
+    // 9. Debts / Loans
     (state.debts || []).forEach(item => {
       if (item.holder && item.holder.trim()) names.add(item.holder.trim());
     });
@@ -1222,6 +1226,10 @@
     tax: {
       badge: 'Tax Forecast · Payslips · Zerodha / Dhan P&L',
       steps: 'Click <strong>+ Add Statement</strong> (top-right) or expand <strong>Tax Inputs &amp; Uploaded Docs</strong> below to upload: <strong>Organization Tax Forecast</strong> (PDF/XLSX/CSV), <strong>Monthly Salary Slips</strong> (PDF), <strong>Zerodha Tax P&amp;L</strong> (<code>Console → Reports → Tax P&amp;L</code>), or <strong>Dhan F&amp;O P&amp;L</strong> (XLSX/CSV).'
+    },
+    expenses: {
+      badge: 'Bank & Credit Card CSV / Excel Statements',
+      steps: 'Download monthly statements as <strong>CSV or Excel</strong> from <strong>ICICI, IDFC First, DBS, SBI</strong> (Savings) or <strong>Amex, ICICI, Scapia, HDFC, IndusInd</strong> (Credit Cards). Click <strong>+ Upload Statement</strong>, pick the bank/card and Holder, and FolioSense auto-categorizes &amp; deduplicates entries.'
     }
   };
 
@@ -3282,6 +3290,221 @@
     }).join('');
   }
 
+  /* ══════════════════════════════════════════ EXPENSES DASHBOARD */
+  let _expCatChart = null;
+  let _expMonthChart = null;
+
+  function escHtml(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function renderExpensesDashboard(state, activePerson) {
+    if (!global.ExpenseEngine) return;
+    const expState = state.expenses || { transactions: [], customRules: [], customCategories: [] };
+    const txs = expState.transactions || [];
+    const customRules = expState.customRules || [];
+    const allCats = Array.from(new Set([
+      ...global.ExpenseEngine.DEFAULT_CATEGORIES,
+      ...(expState.customCategories || [])
+    ]));
+
+    // Populate Month & Account & Category filters preserving current selection
+    const monthEl = document.getElementById('exp-month-filter');
+    const accEl = document.getElementById('exp-account-filter');
+    const catEl = document.getElementById('exp-cat-filter');
+    const ruleCatEl = document.getElementById('exp-rule-category');
+    const typeEl = document.getElementById('exp-type-filter');
+    const searchEl = document.getElementById('exp-search-input');
+
+    const prevMonth = monthEl ? monthEl.value : 'ALL';
+    const prevAcc = accEl ? accEl.value : 'ALL';
+    const prevCat = catEl ? catEl.value : 'ALL';
+    const txType = typeEl ? typeEl.value : 'ALL';
+    const query = (searchEl ? searchEl.value : '').trim().toLowerCase();
+
+    const months = Array.from(new Set(txs.map(t => t.month).filter(Boolean))).sort().reverse();
+    if (monthEl) {
+      monthEl.innerHTML = `<option value="ALL">All Months (${months.length})</option>` +
+        months.map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('');
+      monthEl.value = (prevMonth !== 'ALL' && months.includes(prevMonth)) ? prevMonth : (months[0] && prevMonth === 'ALL' ? 'ALL' : 'ALL');
+      if (prevMonth && months.includes(prevMonth)) monthEl.value = prevMonth;
+    }
+
+    const accounts = Array.from(new Set(txs.map(t => t.account).filter(Boolean))).sort();
+    if (accEl) {
+      accEl.innerHTML = `<option value="ALL">All Accounts &amp; Cards</option>` +
+        accounts.map(a => `<option value="${escHtml(a)}">${escHtml(a)}</option>`).join('');
+      if (prevAcc && accounts.includes(prevAcc)) accEl.value = prevAcc;
+    }
+
+    if (catEl) {
+      catEl.innerHTML = `<option value="ALL">All Categories</option>` +
+        allCats.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+      if (prevCat && allCats.includes(prevCat)) catEl.value = prevCat;
+    }
+
+    if (ruleCatEl) {
+      const prevRC = ruleCatEl.value;
+      ruleCatEl.innerHTML = allCats.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+      if (prevRC && allCats.includes(prevRC)) ruleCatEl.value = prevRC;
+    }
+
+    const selectedMonth = monthEl ? monthEl.value : 'ALL';
+    const selectedAcc = accEl ? accEl.value : 'ALL';
+    const selectedCat = catEl ? catEl.value : 'ALL';
+
+    const summary = global.ExpenseEngine.computeMonthlySummary(txs, {
+      month: selectedMonth,
+      holder: activePerson || null,
+      account: selectedAcc
+    });
+
+    // KPIs
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    setTxt('exp-kpi-living', fmt(summary.livingSpend));
+    setTxt('exp-kpi-living-sub', selectedMonth === 'ALL' ? 'All uploaded months' : `Month: ${selectedMonth}`);
+    setTxt('exp-kpi-inv', fmt(summary.investmentsDiverted));
+    setTxt('exp-kpi-cc', fmt(summary.ccBillsPaid));
+    setTxt('exp-kpi-transfer', fmt(summary.selfTransfers));
+    setTxt('exp-kpi-uncat', String(summary.uncategorizedCount));
+
+    // Category Horizontal Bars
+    const barsEl = document.getElementById('exp-category-bars');
+    const palette = ['#10b981', '#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#ef4444', '#14b8a6', '#f97316', '#6366f1', '#64748b'];
+    if (barsEl) {
+      if (summary.categories.length === 0) {
+        barsEl.innerHTML = '<div style="font-size:13px; color:var(--text3)">No living spend transactions for this filter.</div>';
+      } else {
+        barsEl.innerHTML = summary.categories.map((c, idx) => {
+          const color = palette[idx % palette.length];
+          return `
+            <div style="display:flex; flex-direction:column; gap:3px; cursor:pointer" class="exp-cat-bar-item" data-cat="${escHtml(c.category)}">
+              <div style="display:flex; justify-content:space-between; font-size:12px">
+                <span style="color:var(--text)">${escHtml(c.category)}</span>
+                <span style="font-weight:600; color:var(--text)">${fmt(c.amount)} <span style="color:var(--text3); font-weight:400">(${c.pct}%)</span></span>
+              </div>
+              <div style="height:6px; background:var(--surface2, var(--bg)); border-radius:4px; overflow:hidden">
+                <div style="height:100%; width:${Math.min(100, c.pct)}%; background:${color}; border-radius:4px"></div>
+              </div>
+            </div>`;
+        }).join('');
+      }
+    }
+
+    // Donut Chart
+    const catCanvas = document.getElementById('chart-exp-categories');
+    if (catCanvas && typeof Chart !== 'undefined') {
+      if (_expCatChart) { _expCatChart.destroy(); _expCatChart = null; }
+      const topCats = summary.categories.slice(0, 8);
+      if (topCats.length > 0) {
+        _expCatChart = new Chart(catCanvas.getContext('2d'), {
+          type: 'doughnut',
+          data: {
+            labels: topCats.map(c => c.category),
+            datasets: [{
+              data: topCats.map(c => c.amount),
+              backgroundColor: topCats.map((_, i) => palette[i % palette.length]),
+              borderWidth: 0
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '64%',
+            plugins: {
+              legend: { display: false },
+              tooltip: { callbacks: { label: ctx => `${ctx.label}: ${fmt(ctx.raw)}` } }
+            }
+          }
+        });
+      }
+    }
+
+    // Monthly Trend Chart
+    const monthCanvas = document.getElementById('chart-exp-monthly');
+    if (monthCanvas && typeof Chart !== 'undefined') {
+      if (_expMonthChart) { _expMonthChart.destroy(); _expMonthChart = null; }
+      const trend = summary.monthlyTrend.slice(-12);
+      if (trend.length > 0) {
+        _expMonthChart = new Chart(monthCanvas.getContext('2d'), {
+          type: 'bar',
+          data: {
+            labels: trend.map(t => t.month),
+            datasets: [
+              { label: 'Living Spend', data: trend.map(t => Math.round(t.livingSpend)), backgroundColor: '#0ea5e9', borderRadius: 4 },
+              { label: 'Investments', data: trend.map(t => Math.round(t.investments)), backgroundColor: '#10b981', borderRadius: 4 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { labels: { color: getComputedStyle(document.body).getPropertyValue('--text2').trim() || '#94a3b8', font: { size: 11 } } },
+              tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${fmt(ctx.raw)}` } }
+            },
+            scales: {
+              x: { ticks: { color: '#94a3b8', font: { size: 11 } }, grid: { display: false } },
+              y: { ticks: { color: '#94a3b8', font: { size: 11 }, callback: v => fmt(v) }, grid: { color: 'rgba(148,163,184,0.12)' } }
+            }
+          }
+        });
+      }
+    }
+
+    // Table rows
+    const tableRows = summary.filtered.filter(tx => {
+      if (selectedCat !== 'ALL' && (tx.category || 'Uncategorized') !== selectedCat) return false;
+      if (txType !== 'ALL' && tx.type !== txType) return false;
+      if (query) {
+        const hay = `${tx.narration} ${tx.account} ${tx.holder} ${tx.category}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    }).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+    setTxt('exp-tx-count', String(tableRows.length));
+    const tbody = document.getElementById('exp-tbody');
+    if (tbody) {
+      if (tableRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:28px; color:var(--text3)">No transactions match the current filter. Click <strong>+ Upload Statement</strong> above to import CSV/Excel statements.</td></tr>`;
+      } else {
+        tbody.innerHTML = tableRows.slice(0, 500).map(tx => {
+          const cat = tx.category || 'Uncategorized';
+          const isCr = tx.type === 'credit';
+          const opts = allCats.map(c => `<option value="${escHtml(c)}" ${c === cat ? 'selected' : ''}>${escHtml(c)}</option>`).join('');
+          return `
+            <tr data-tx-id="${escHtml(tx.id)}">
+              <td style="white-space:nowrap">${fmtDate(tx.date)}</td>
+              <td style="white-space:nowrap">${escHtml(tx.account)}</td>
+              <td><input type="text" class="holder-input exp-holder-input" list="global-persons-list" data-tx-id="${escHtml(tx.id)}" value="${escHtml(tx.holder || '')}" placeholder="Holder..." style="width:110px" /></td>
+              <td style="max-width:340px; word-break:break-word; font-size:12px">${escHtml(tx.narration)}</td>
+              <td style="text-align:right; font-weight:600; white-space:nowrap" class="${isCr ? 'positive' : ''}">${isCr ? '+' : ''}${fmt(tx.amount)}</td>
+              <td><select class="filter-select exp-row-cat" data-tx-id="${escHtml(tx.id)}" style="font-size:12px; padding:4px 6px">${opts}</select></td>
+              <td style="text-align:center; white-space:nowrap">
+                <button class="btn btn-ghost exp-save-rule-btn" data-tx-id="${escHtml(tx.id)}" title="Remember this merchant/keyword rule for future uploads" style="padding:3px 7px; font-size:11px">📌 Rule</button>
+                <button class="btn btn-ghost exp-del-btn" data-tx-id="${escHtml(tx.id)}" title="Delete transaction" style="padding:3px 7px; font-size:11px; color:var(--red)">🗑️</button>
+              </td>
+            </tr>`;
+        }).join('');
+      }
+    }
+
+    // Custom Rules badges
+    setTxt('exp-rules-count', String(customRules.length));
+    const rulesListEl = document.getElementById('exp-rules-list');
+    if (rulesListEl) {
+      if (customRules.length === 0) {
+        rulesListEl.innerHTML = '<span style="font-size:12px; color:var(--text3)">No custom rules yet. Change a row\'s category and click <strong>📌 Rule</strong> to save it automatically.</span>';
+      } else {
+        rulesListEl.innerHTML = customRules.map((r, idx) => `
+          <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--surface2, var(--bg)); border:1px solid var(--border); font-size:12px">
+            <code>${escHtml(r.keyword)}</code> → <strong>${escHtml(r.category)}</strong>
+            <button class="exp-del-rule-btn" data-rule-idx="${idx}" style="background:none; border:none; cursor:pointer; color:var(--red); font-size:12px; padding:0" title="Remove rule">✕</button>
+          </span>`).join('');
+      }
+    }
+  }
+
   function updateBackupReminder(isVisible) {
     const dot = document.getElementById('export-reminder-dot');
     if (dot) dot.style.display = isVisible ? 'block' : 'none';
@@ -3297,6 +3520,6 @@
     renderNSCDashboard,
     renderStocksDashboard, updateStocksViewState,
     renderSavingsDashboard, renderForeignEquitiesDashboard, renderEPFDashboard, openSavingsModal, closeSavingsModal, deleteSavings, getActiveSavingsType,
-    renderDebtsDashboard, renderTaxDashboard
+    renderDebtsDashboard, renderTaxDashboard, renderExpensesDashboard
   };
 })(window);
