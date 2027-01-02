@@ -161,6 +161,16 @@ describe('ExpenseParser & ExpenseEngine', () => {
     ];
     const mixedSum = global.ExpenseEngine.computeMonthlySummary(mixed, { month: '2026-12' });
     assert.equal(mixedSum.monthlyIncome, 100000);
+
+    // Ensure 'Unique Youtopia' is included and 'Do Not Track' is excluded from totals
+    const extra = [
+      ...rows,
+      { id: 'uy1', date: '2026-12-22', month: '2026-12', account: 'Cash', isCreditCard: false, type: 'debit', amount: 5000, narration: 'UNIQUE YOUTOPIA MAINTENANCE', category: global.ExpenseEngine.categorizeTransaction({ type: 'debit', narration: 'UNIQUE YOUTOPIA MAINTENANCE' }, [], []) },
+      { id: 'dnt1', date: '2026-12-23', month: '2026-12', account: 'ICICI Bank', isCreditCard: false, type: 'debit', amount: 99999, narration: 'IGNORE THIS ENTRY', category: 'Do Not Track' }
+    ];
+    assert.equal(extra[extra.length - 2].category, 'Unique Youtopia');
+    const extraSum = global.ExpenseEngine.computeMonthlySummary(extra, { month: '2026-12' });
+    assert.equal(extraSum.livingSpend, 6250);
   });
 
   it('parses Credit Card CSV with single Amount column & custom rules', () => {

@@ -1439,6 +1439,7 @@
           </select>
           <button class="btn btn-ghost" id="btn-exp-add-acc">+ Add Account/Card</button>
           <button class="btn btn-ghost" id="btn-exp-add-cat">+ Custom Category</button>
+          <button class="btn btn-ghost" id="btn-exp-add-cash">+ Add Cash Expense</button>
           <button class="btn btn-primary" id="btn-exp-upload">+ Upload Statement</button>
         </div>
       </div>
@@ -1495,6 +1496,39 @@
           </div>
         </div>
         <p style="font-size:11px; color:var(--text3); margin:10px 0 0">Tip: Duplicates are automatically skipped if you re-upload overlapping date ranges. Self-transfers between holders are auto-excluded.</p>
+      </div>
+
+      <!-- Inline Cash Expense Panel -->
+      <div id="exp-cash-panel" class="table-card" style="padding:18px; display:none">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px">
+          <strong style="font-size:14px">Add Out-of-Pocket Cash Expense</strong>
+          <button class="btn btn-ghost" id="btn-exp-cash-close" style="padding:4px 10px; font-size:12px">Close</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; align-items:end">
+          <div>
+            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Date</label>
+            <input type="date" id="exp-cash-date" class="filter-select" style="width:100%; box-sizing:border-box" />
+          </div>
+          <div>
+            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Holder</label>
+            <input type="text" id="exp-cash-holder" class="holder-input" list="global-persons-list" placeholder="e.g. Sandeep Raulo" style="width:100%; box-sizing:border-box; padding:8px 10px" />
+          </div>
+          <div>
+            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Description / Item</label>
+            <input type="text" id="exp-cash-desc" class="search-input" placeholder="e.g. Local veggies, auto fare" style="width:100%; box-sizing:border-box" />
+          </div>
+          <div>
+            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Amount (₹)</label>
+            <input type="number" id="exp-cash-amount" class="search-input" min="1" step="0.01" placeholder="0" style="width:100%; box-sizing:border-box" />
+          </div>
+          <div>
+            <label style="display:block; font-size:12px; color:var(--text3); margin-bottom:4px">Category</label>
+            <select id="exp-cash-category" class="filter-select" style="width:100%"></select>
+          </div>
+          <div>
+            <button class="btn btn-primary" id="btn-exp-cash-save" style="width:100%">Save Cash Expense</button>
+          </div>
+        </div>
       </div>
 
       <!-- KPI Summary Cards -->

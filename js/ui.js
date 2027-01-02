@@ -3515,6 +3515,7 @@
     const accEl = document.getElementById('exp-account-filter');
     const catEl = document.getElementById('exp-cat-filter');
     const ruleCatEl = document.getElementById('exp-rule-category');
+    const cashCatEl = document.getElementById('exp-cash-category');
     const typeEl = document.getElementById('exp-type-filter');
     const searchEl = document.getElementById('exp-search-input');
 
@@ -3560,6 +3561,13 @@
       const prevRC = ruleCatEl.value;
       ruleCatEl.innerHTML = allCats.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
       if (prevRC && allCats.includes(prevRC)) ruleCatEl.value = prevRC;
+    }
+
+    if (cashCatEl) {
+      const prevCC = cashCatEl.value;
+      cashCatEl.innerHTML = allCats.map(c => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+      if (prevCC && allCats.includes(prevCC)) cashCatEl.value = prevCC;
+      else if (allCats.includes('Misc')) cashCatEl.value = 'Misc';
     }
 
     const selectedMonth = monthEl ? monthEl.value : 'ALL';
@@ -3650,7 +3658,7 @@
       for (const tx of summary.filtered) {
         if (tx.type !== 'debit') continue;
         const cat = tx.category || 'Uncategorized';
-        if (cat === 'Self / Family Transfer' || cat === 'Credit Card Bill' || cat === 'Investment / SIP') continue;
+        if (cat === 'Self / Family Transfer' || cat === 'Credit Card Bill' || cat === 'Investment / SIP' || cat === 'Do Not Track') continue;
         const raw = String(tx.narration || '').trim();
         const key = (global.ExpenseEngine.suggestKeyword(raw) || raw.slice(0, 22)).toUpperCase();
         if (!merchMap[key]) merchMap[key] = { label: key, amount: 0, count: 0 };

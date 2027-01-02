@@ -15,11 +15,13 @@
     'Rent & Home',
     'Entertainment & Subscriptions',
     'Education',
+    'Unique Youtopia',
     'Misc',
     'Credit Card Bill',
     'Investment / SIP',
     'Self / Family Transfer',
     'Income / Refund',
+    'Do Not Track',
     'Uncategorized'
   ];
 
@@ -28,6 +30,7 @@
     INVESTMENT: 'Investment / SIP',
     TRANSFER: 'Self / Family Transfer',
     INCOME: 'Income / Refund',
+    DO_NOT_TRACK: 'Do Not Track',
     UNCATEGORIZED: 'Uncategorized'
   };
 
@@ -36,6 +39,7 @@
     { category: 'Credit Card Bill', keywords: ['cred ', 'cred.club', 'billpay', 'cc payment', 'credit card', 'amex', 'american e', 'excc@', 'scapia', 'autopay cc', 'card bill', 'sbi card', 'hdfc card', 'icici card', 'indusind card'] },
     { category: 'Investment / SIP', keywords: ['iccl', 'indian clearing', 'clearing corp', 'bse clearing', 'zerodha', 'groww', 'kuvera', 'coin by zerodha', 'raise securities', 'dhan', 'mutual fund', 'sip ', 'cams', 'kfintech', 'nps', 'ppf', 'nsc', 'bse star', 'nse'] },
     { category: 'Self / Family Transfer', keywords: ['self transfer', 'own account', 'internal transfer', 'sandeep raulo', 'sandeep bhimo', 'sandeep bh/', 'anisha raulo', 'anisha r/', 'anisharaul'] },
+    { category: 'Unique Youtopia', keywords: ['unique youtopia', 'unique associates', 'youtopia'] },
     { category: 'Grocery & Vegetables', keywords: ['blinkit', 'zepto', 'instamart', 'bigbasket', 'bbnow', 'dmart', 'd-mart', 'reliance fresh', 'smart bazaar', 'more retail', 'spar', 'veget', 'vegitable', 'veggies', 'sabzi', 'fruit', 'milk', 'dairy', 'amul', 'nandini', 'nature basket', 'jiomart', 'kirana', 'grocery', 'supermarket', 'fish', 'meat', 'chicken'] },
     { category: 'Medicines & Health', keywords: ['apollo', 'pharmeasy', '1mg', 'tata 1mg', 'netmeds', 'medplus', 'pharmacy', 'chemist', 'medical', 'medicine', 'hospital', 'clinic', 'diagnostic', 'pathology', 'pathlogy', 'lal path', 'thyrocare', 'dental', 'doctor', 'health'] },
     { category: 'Dining & Food', keywords: ['swiggy', 'zomato', 'eatsure', 'starbucks', 'mcdonald', 'kfc', 'domino', 'pizza', 'burger', 'cafe', 'coffee', 'bakery', 'sweets', 'snacks', 'chaha', 'food plaza', 'restaurant', 'biryani', 'briyani', 'hotel', 'barbeque', 'chai', 'chaayos', 'third wave', '/lunch/', '/dinner/', '/tea/', '/breakfast/'] },
@@ -121,6 +125,7 @@
 
     for (const tx of filtered) {
       const cat = tx.category || SPECIAL_CATEGORIES.UNCATEGORIZED;
+      if (cat === SPECIAL_CATEGORIES.DO_NOT_TRACK) continue;
       const amt = Number(tx.amount) || 0;
       const isCC = Boolean(tx.isCreditCard || /\b(cc|card|amex|scapia)\b/i.test(tx.account || ''));
 
@@ -166,6 +171,7 @@
       if (account !== 'ALL' && (tx.account || '') !== account) continue;
       if (tx.type !== 'debit') continue;
       const cat = tx.category || SPECIAL_CATEGORIES.UNCATEGORIZED;
+      if (cat === SPECIAL_CATEGORIES.DO_NOT_TRACK) continue;
       const amt = Number(tx.amount) || 0;
       const m = tx.month || 'Unknown';
       if (!monthTotalsMap[m]) monthTotalsMap[m] = { month: m, livingSpend: 0, investments: 0, ccBills: 0 };

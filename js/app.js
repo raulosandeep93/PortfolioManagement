@@ -1687,6 +1687,65 @@
       if (panel) panel.style.display = 'none';
     });
 
+    setClick('btn-exp-add-cash', () => {
+      const panel = document.getElementById('exp-cash-panel');
+      if (panel) {
+        const isHidden = panel.style.display === 'none';
+        panel.style.display = isHidden ? 'block' : 'none';
+        if (isHidden) {
+          const dateEl = document.getElementById('exp-cash-date');
+          if (dateEl && !dateEl.value) dateEl.value = new Date().toISOString().slice(0, 10);
+          const holderEl = document.getElementById('exp-cash-holder');
+          if (holderEl && !holderEl.value && state.activePerson) holderEl.value = state.activePerson;
+        }
+      }
+    });
+    setClick('btn-exp-cash-close', () => {
+      const panel = document.getElementById('exp-cash-panel');
+      if (panel) panel.style.display = 'none';
+    });
+    setClick('btn-exp-cash-save', () => {
+      const dateISO = document.getElementById('exp-cash-date')?.value || new Date().toISOString().slice(0, 10);
+      const holder = (document.getElementById('exp-cash-holder')?.value || '').trim() || state.activePerson || '';
+      const narration = (document.getElementById('exp-cash-desc')?.value || '').trim();
+      const amount = parseFloat(document.getElementById('exp-cash-amount')?.value || '0');
+      const category = document.getElementById('exp-cash-category')?.value || 'Misc';
+
+      if (!narration) {
+        UI.toast('warning', 'Description Required', 'Enter what you spent cash on.');
+        return;
+      }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        UI.toast('warning', 'Invalid Amount', 'Enter a positive cash amount.');
+        return;
+      }
+
+      const exp = ensureExpensesState();
+      const tx = {
+        id: `cash_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        date: dateISO,
+        month: dateISO.slice(0, 7),
+        narration,
+        amount: Math.round(amount * 100) / 100,
+        type: 'debit',
+        account: 'Cash',
+        holder,
+        isCreditCard: false,
+        sourceFile: 'Manual Cash Entries',
+        category
+      };
+      exp.transactions.push(tx);
+      document.getElementById('exp-cash-desc').value = '';
+      document.getElementById('exp-cash-amount').value = '';
+      state.isDirtySinceExport = true;
+      reRenderExpenses();
+      UI.renderPersonTabs(UI.getAllPersonNames(state), state.activePerson, (p) => {
+        state.activePerson = p;
+        refreshDashboard();
+      });
+      UI.toast('success', 'Cash Expense Added', `${narration} (${UI.fmt(tx.amount)}) saved under ${category}.`);
+    });
+
     const importExpenseFiles = async (files, account, holder) => {
       if (!files || files.length === 0 || !global.ExpenseParser || !global.ExpenseEngine) return;
       const exp = ensureExpensesState();
